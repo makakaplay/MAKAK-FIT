@@ -4,6 +4,8 @@ import { DateField, Empty, JournalForm, PhotoField, Remove, SafePhoto, Section, 
 import { foods, foodSources } from './foods';
 import { lookupFood, normalizeBarcode } from './foodLookup';
 import { micronutrients, foodDays, knownMicros } from './nutritionPro';
+import { MenuPlanner } from './MenuPlanner';
+import { matchesFood } from './menuPlan';
 import {
   descending, foodPortion, formatDate, groupDates, hideEnergy, recipeFood, totals,
   type Food, type JournalProfile, type MealEntry, type NutritionValues,
@@ -18,7 +20,7 @@ const fields = [
   { key: 'carbs', label: 'Углеводы, г', max: 100 },
   { key: 'fiber', label: 'Клетчатка, г', max: 100 },
 ] as const;
-const views = [['diary', 'Дневник'], ['water', 'Вода'], ['products', 'Продукты'], ['recipes', 'Рецепты'], ['trends', 'История питания']] as const;
+const views = [['diary', 'Дневник'], ['water', 'Вода'], ['products', 'Продукты'], ['recipes', 'Рецепты'], ['menu', 'Меню и покупки'], ['trends', 'История питания']] as const;
 type View = typeof views[number][0];
 
 export function Nutrition({ initial = 'diary', initialDate }: { initial?: View; initialDate?: string }) {
@@ -42,6 +44,7 @@ export function Nutrition({ initial = 'diary', initialDate }: { initial?: View; 
     {view === 'water' && <WaterDiary key={date} date={date} />}
     {view === 'products' && <ProductCatalog products={products} catalog={catalog} meals={meals} favorites={favorites} hideCalories={hidden} />}
     {view === 'recipes' && <RecipeBook catalog={catalog} recipes={recipes} hideCalories={hidden} />}
+    {view === 'menu' && <MenuPlanner catalog={catalog} recipes={recipes} mealNames={settings.mealNames}/>}
     {view === 'trends' && <NutritionTrends meals={meals} hideCalories={hidden}/>}
     {view === 'diary' && <Section title="Отображение">
       {protectedMode ? <p className="muted">Калории скрыты для подростков и при неизвестном возрасте. Дневник не назначает энергетические цели.</p> :
@@ -155,7 +158,7 @@ function MealEditor({ entry, date, initialMeal, categories, catalog, recent, fav
   const [food, setFood] = useState<Food | undefined>(entry ? {
     id: entry.productId || entry.id, name: entry.name, brand: entry.brand, source: entry.source, ...foodPortion(entry, entry.grams > 0 ? 10000 / entry.grams : 0),
   } : undefined);
-  const choices = catalog.filter(item => `${item.name} ${item.brand ?? ''} ${item.barcode ?? ''}`.toLocaleLowerCase('ru').includes(query.trim().toLocaleLowerCase('ru')));
+  const choices = catalog.filter(item => matchesFood(item,query));
   choices.sort((a, b) => productRank(b.id, recent, favorites) - productRank(a.id, recent, favorites));
   return <div className="journey-inset stack">
     <h3>{entry ? 'Изменить запись о питании' : 'Записать еду'}</h3>
@@ -215,8 +218,7 @@ function ProductCatalog({ products, catalog, meals, favorites, hideCalories }: {
   }
   const recent = [...new Set(descending(meals).map(row => row.productId).filter(Boolean))].slice(0, 20);
   const matches = catalog.filter(item => {
-    const text = `${item.name} ${item.brand ?? ''} ${item.barcode ?? ''}`.toLocaleLowerCase('ru');
-    return text.includes(query.trim().toLocaleLowerCase('ru')) &&
+    return matchesFood(item,query) &&
       (filter !== 'favorite' || favorites.some(row => row.id === item.id)) &&
       (filter !== 'recent' || recent.includes(item.id)) &&
       (filter !== 'mine' || products.some(row => row.id === item.id));
@@ -244,9 +246,10 @@ function ProductCatalog({ products, catalog, meals, favorites, hideCalories }: {
           if (file.size > 12 * 1024 * 1024) throw new Error('Фото слишком большое. Попробуйте снимок до 12 МБ.');
           const bitmap = await createImageBitmap(file);
           try {
-            const results = await new availableDetector({ formats: ['ean_13', 'ean_8', 'upc_a', 'upc_e'] }).detect(bitmap);
-            if (!results[0]?.rawValue) throw new Error('Штрихкод не распознан. Попробуйте другое фото или введите цифры вручную.');
-            setQuery(results[0].rawValue);
+            const results = await new availableDetector({ formats: ['ean_13', 'ean_8', 'upc_a'] }).detect(bitmap);
+            const codes=[...new Set(results.map(r=>normalizeBarcode(r.rawValue)).filter((code):code is string=>!!code))];
+            if (codes.length!==1) throw new Error(codes.length?'В кадре несколько штрихкодов. Сфотографируйте один.':'Не найден штрихкод с правильной контрольной цифрой. Попробуйте другое фото или введите цифры вручную.');
+            setQuery(codes[0]);
             setFilter('all'); setLimit(30); setPreview(null);
             setNotice('Штрихкод распознан. Проверьте локальный результат или нажмите поиск онлайн.');
           } finally { bitmap.close(); }
@@ -280,6 +283,7 @@ function ProductCatalog({ products, catalog, meals, favorites, hideCalories }: {
           <strong>{item.name}</strong>
           <small className="muted">{[item.brand, item.barcode, item.source, 'на 100 г'].filter(Boolean).join(' · ')}</small>
           <MacroLine value={item} hideCalories={hideCalories} />
+          {item.id.startsWith('fdc:')&&<a href={'https://fdc.nal.usda.gov/food-details/'+item.id.slice(4)+'/nutrients'} target="_blank" rel="noreferrer">Запись USDA FDC</a>}
         </div>
         <div className="journey-actions">
           <button type="button" className="btn" aria-pressed={marked} onClick={async () => {
@@ -295,7 +299,7 @@ function ProductCatalog({ products, catalog, meals, favorites, hideCalories }: {
     {matches.length > limit && <button type="button" className="btn" onClick={() => setLimit(old => old + 30)}>Показать ещё</button>}
     <details className="journey-details">
       <summary>Источники справочных данных</summary>
-      <p className="muted">Данные FDA округлены в исходной таблице и пересчитаны на 100 г. Для упакованных продуктов используйте этикетку.</p>
+      <p className="muted">Данные FDA округлены в исходной таблице и пересчитаны на 100 г. Новые записи FDC — исторические справочные образцы USDA, а не характеристики конкретной упаковки. Сухой и приготовленный вес не взаимозаменяемы. Для упакованных продуктов используйте этикетку.</p>
       <ul>{foodSources.map(source => <li key={source.url}><a href={source.url} target="_blank" rel="noreferrer">{source.name}</a></li>)}</ul>
     </details>
   </Section>;
@@ -362,10 +366,11 @@ function RecipeEditor({ recipe, catalog, close }: { recipe?: Recipe; catalog: Fo
   const [ingredients, setIngredients] = useState<RecipeIngredient[]>(recipe?.ingredients ?? []);
   const [product, setProduct] = useState('');
   const [grams, setGrams] = useState(100);
+  const [ingredientQuery,setIngredientQuery]=useState('');
   const weight = ingredients.reduce((sum, item) => sum + item.grams, 0);
   function addIngredient() {
     const food = catalog.find(item => item.id === product);
-    if (!food || grams <= 0 || grams > 20000) return;
+    if (!food || !Number.isFinite(grams) || grams <= 0 || grams > 20000 || ingredients.length>=100) return;
     setIngredients(current => [...current, { food, grams }]);
     setProduct('');
     setGrams(100);
@@ -375,14 +380,17 @@ function RecipeEditor({ recipe, catalog, close }: { recipe?: Recipe; catalog: Fo
     <JournalForm onClose={close} save={async values => {
       const name = stringValue(values, 'name');
       if (!name || !ingredients.length) throw new Error('Название и хотя бы один ингредиент обязательны.');
-      await putRecord<Recipe>('recipes', { id: recipe?.id ?? newId(), name, yieldGrams: numberValue(values, 'yield') ?? weight, notes: stringValue(values, 'notes'), ingredients });
+      const yieldGrams=numberValue(values,'yield')??weight;
+      if(!Number.isFinite(yieldGrams)||yieldGrams<.1||yieldGrams>100000)throw new Error('Проверьте итоговую массу блюда.');
+      await putRecord<Recipe>('recipes', { id: recipe?.id ?? newId(), name, yieldGrams, notes: stringValue(values, 'notes'), ingredients });
       close();
     }}>
       <label className="field">Название блюда<input name="name" required maxLength={100} defaultValue={recipe?.name} /></label>
+      <label className="field">Поиск ингредиентов<input type="search" value={ingredientQuery} onChange={e=>setIngredientQuery(e.target.value)}/></label>
       <div className="journey-fields">
         <label className="field">Ингредиент<select value={product} onChange={event => setProduct(event.target.value)}>
           <option value="">Выбрать продукт</option>
-          {catalog.map(item => <option value={item.id} key={item.id}>{item.name}</option>)}
+          {catalog.filter(item => item.id===product||matchesFood(item,ingredientQuery)).map(item => <option value={item.id} key={item.id}>{item.name}</option>)}
         </select></label>
         <label className="field">Масса ингредиента, г<input type="number" min="0.1" max="20000" step="0.1" value={grams || ''} onChange={event => setGrams(event.currentTarget.valueAsNumber || 0)} /></label>
       </div>

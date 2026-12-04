@@ -45,8 +45,8 @@ export async function lookupFood(barcode: string): Promise<Food> {
   const url = new URL('https://world.openfoodfacts.org/api/v2/product/' + normalized + '.json');
   url.searchParams.set('fields', 'code,product_name,product_name_ru,brands,nutriments,nutrition_data_per,product_quantity_unit');
   url.searchParams.set('app_name', 'MAKAK FIT');
-  url.searchParams.set('app_version', '1.5.0');
-  const app = 'MAKAK-FIT/1.5.0 (https://github.com/makakaplay/MAKAK-FIT)';
+  url.searchParams.set('app_version', import.meta.env.VITE_APP_VERSION || '2.5.0');
+  const app = 'MAKAK-FIT/2.5.0 (https://github.com/makakaplay/MAKAK-FIT)';
   let data: unknown;
   if (Capacitor.isNativePlatform()) {
     const response = await CapacitorHttp.get({ url: url.href, headers: { 'User-Agent': app, Accept: 'application/json' }, connectTimeout: 10000, readTimeout: 10000 });

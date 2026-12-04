@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { metrics, wellbeingFields } from '../journals/model'
 import type { Dataset } from '../store'
+import { mealPlanSchema,shoppingSchema } from '../journals/menuPlan'
 
 const text = z.string().max(10000)
 const shortText = z.string().max(200)
@@ -99,6 +100,10 @@ export function validateArchiveDomains(data: Dataset) {
     if (data[collection]?.some(row => !check.safeParse(row).success)) {
       throw new Error('Некорректные данные в разделе ' + collection + '.')
     }
+  }
+  for(const row of data.recommendations??[]){
+    const kind=(row as {kind?:string}).kind;
+    if((kind==='meal-plan'&&!mealPlanSchema.safeParse(row).success)||(kind==='shopping-item'&&!shoppingSchema.safeParse(row).success))throw new Error('Некорректные данные меню или списка покупок.');
   }
   return data
 }

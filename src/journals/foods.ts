@@ -1,4 +1,5 @@
 import { foodPortion, type Food } from './model';
+import { extraFoods } from './foodExtra';
 
 type Portion = readonly [id: string, name: string, grams: number, kcal: number, protein: number, fat: number, carbs: number, fiber: number];
 
@@ -72,6 +73,8 @@ const seafood: Portion[] = [
 ];
 
 export const foodSources = [
+  {name:'USDA FoodData Central · SR Legacy',url:'https://fdc.nal.usda.gov/'},
+  {name:'Таблица сверки FDC ID и справочных значений',url:'https://smallplatepantry.com/method/'},
   { name: 'USDA National Nutrient Database, SR28', url: 'https://catalog.data.gov/dataset/composition-of-foods-raw-processed-prepared-usda-national-nutrient-database-for-standar-28' },
   { name: 'FDA · Фрукты', url: 'https://www.fda.gov/food/nutrition-food-labeling-and-critical-foods/raw-fruits-poster-text-version-accessible-version' },
   { name: 'FDA · Овощи', url: 'https://www.fda.gov/food/nutrition-food-labeling-and-critical-foods/nutrition-information-raw-vegetables' },
@@ -79,6 +82,7 @@ export const foodSources = [
 ];
 
 export const foods: Food[] = [
+  ...extraFoods,
   ...usda.map(row => makeFood(row, 'usda', 'USDA SR28')),
   ...fruit.map(row => makeFood(row, 'fda', 'FDA · Фрукты')),
   ...vegetables.map(row => makeFood(row, 'fda', 'FDA · Овощи')),

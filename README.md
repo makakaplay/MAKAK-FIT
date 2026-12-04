@@ -1,4 +1,6 @@
-# MAKAK FIT 2.4 · Smart Coach 2.0
+# MAKAK FIT 2.5 · Nutrition Experience
+
+[Nutrition Experience: behavior, sources and limitations](NUTRITION_2.5.md).
 
 [Smart Coach cycles: behavior and limitations](COACH_2.4.md).
 

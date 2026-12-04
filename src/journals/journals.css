@@ -142,3 +142,15 @@
 :root[data-motion-style=smooth] .journey-bars button > span { animation:bar-rise 260ms var(--motion-ease) both; }
 .journey-bars button[aria-pressed=true] { transition:background-color var(--motion-normal),border-color var(--motion-normal); }
 @media print { .route-surface { opacity:1!important;transform:none!important; } }
+
+/* Nutrition Experience 2.5 */
+.menu-week-nav { align-items:end; }
+.menu-week-nav .field { flex:1 1 135px; }
+.menu-week-grid { display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr));gap:.6rem; }
+.menu-day { padding:.75rem;border-radius:13px;border:1px solid var(--line);background:var(--surface);gap:.5rem; }
+.menu-meal { display:grid;gap:.35rem;padding:.45rem 0;border-top:1px solid var(--line);overflow-wrap:anywhere; }
+.menu-meal .btn { font-size:.78rem;padding-inline:.45rem; }
+.shopping-row { border-top:1px solid var(--line);padding:.55rem 0;display:grid;gap:.35rem;overflow-wrap:anywhere; }
+.shopping-row .row { align-items:end; }
+.shopping-row .field { flex:1 1 120px; }
+.shopping-row.purchased strong { text-decoration:line-through;color:var(--muted); }
