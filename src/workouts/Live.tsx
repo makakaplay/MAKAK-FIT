@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { deleteRecord, newId, putRecord, useCollection, writeRecords } from '../store'
 import { useCoach } from './Coach'
 import type { Exercise } from './catalog'
@@ -12,6 +12,7 @@ import { useExercises } from './Library'
 import { ExerciseMotion } from './ExerciseMotion'
 import { hasDemo } from './motion'
 import { restFraction } from '../uiMotion'
+import { editRest,nextExercise,previousIndex,speakRestEnd,toggleRest } from './liveExperience'
 
 interface LiveProps {
   entry: WorkoutRow
@@ -92,13 +93,27 @@ export function Live({ entry, history, saved, canceled }: LiveProps) {
   const [calculator, setCalculator] = useState<number | null>(null)
   const [motionExercise,setMotionExercise] = useState<string|null>(null)
   const [weightStep, setWeightStep] = useState(2.5)
+  const [focus,setFocus]=useState(false)
+  const [focusedId,setFocusedId]=useState('')
+  const [customRest,setCustomRest]=useState('90')
+  const [voiceMessage,setVoiceMessage]=useState('')
+  const previousByExercise=useMemo(()=>previousIndex(history),[history])
   const [saveStatus, setSaveStatus] = useState<'saving' | 'saved' | 'failed'>(pending?.failed ? 'failed' : pending ? 'saving' : 'saved')
   const { assessment: recovery } = useCoach()
   const manual = useCollection<import('./engine').PersonalRecord>('manualRecords')
-  const preferences = useCollection<{id: string; sound?: boolean; vibrate?: boolean}>('workoutPreferences').find((row) => row.id === 'rest')
+  const preferences = useCollection<{id: string; sound?: boolean; vibrate?: boolean; voice?:boolean}>('workoutPreferences').find((row) => row.id === 'rest')
   const left = restSeconds(workout.rest, now)
-  const summary = sessionTotals(workout)
+  const summary = useMemo(()=>sessionTotals(workout),[workout])
   const activeRestEnd = workout.rest?.endsAt
+  const currentId=workout.exercises.some(e=>e.id===focusedId)?focusedId:nextExercise(workout)
+  const currentExercise=workout.exercises.find(e=>e.id===currentId)
+  const visibleExercises=focus?workout.exercises.filter(e=>e.id===currentId):workout.exercises
+  const voiceAvailable=typeof window!=='undefined'&&'speechSynthesis' in window
+  function goToExercise(id:string|undefined){
+    if(!id)return;
+    setFocusedId(id);setMotionExercise(null);
+    if(!focus)document.getElementById('live-exercise-'+id)?.scrollIntoView({block:'start'});
+  }
 
   useEffect(() => {
     const syncClock = () => setNow(Date.now())
@@ -135,7 +150,12 @@ export function Live({ entry, history, saved, canceled }: LiveProps) {
   useEffect(() => {
     if (left !== 0 || !activeRestEnd || signaled.current === activeRestEnd || Date.now() - activeRestEnd > 2000) return
     signaled.current = activeRestEnd
-    if (preferences?.sound && audio.current?.state === 'running') {
+    let spoken=false
+    if(preferences?.voice&&!document.hidden) {
+      try { spoken=speakRestEnd(); } catch { /* use the existing optional signal */ }
+      if(!spoken)setVoiceMessage('Локальный русский голос недоступен. Используйте звук или вибрацию.')
+    }
+    if (!spoken && preferences?.sound && audio.current?.state === 'running') {
       const context = audio.current
       const tone = context.createOscillator()
       const gain = context.createGain()
@@ -146,7 +166,7 @@ export function Live({ entry, history, saved, canceled }: LiveProps) {
       tone.stop(context.currentTime + 0.25)
     }
     if (preferences?.vibrate) navigator.vibrate?.([100, 50, 100])
-  }, [left, activeRestEnd, preferences?.sound, preferences?.vibrate])
+  }, [left, activeRestEnd, preferences?.sound, preferences?.vibrate,preferences?.voice])
 
   function prepareSound() {
     if (!preferences?.sound || !window.AudioContext) return
@@ -283,13 +303,19 @@ export function Live({ entry, history, saved, canceled }: LiveProps) {
 
   if (picker !== false) return <Library close={() => setPicker(false)} choose={(exercise) => {
     const next = makeExercise(exercise, history)
-    if (picker === 'add') commit((data) => ({ ...data, exercises: [...data.exercises, next] }), true)
-    else modifyExercise(picker, (previous) => ({ ...next, id: previous.id, superset: previous.superset }), true)
+    if (picker === 'add') {
+      commit((data) => ({ ...data, exercises: [...data.exercises, next] }), true)
+      setFocusedId(next.id)
+    } else {
+      modifyExercise(picker, (previous) => ({ ...next, id: previous.id, superset: previous.superset }), true)
+      setFocusedId(picker)
+    }
     setPicker(false)
   }} />
 
   return (
-    <section className={'stack workout-live' + (designSettings.compactLive ? ' live-compact' : '')}>
+    <section className={'stack workout-live' + (designSettings.compactLive ? ' live-compact' : '')+(focus?' live-focus':'')}>
+      {focus&&<div className="live-focus-header"><div><p className="eyebrow">FOCUS · LIVE</p><strong>{duration(activeSeconds(workout,now))} · {summary.completed}/{summary.planned}</strong></div><button type="button" className="btn" onClick={()=>setFocus(false)}>Выйти из фокуса</button></div>}
       <div className="panel stack workout-live-banner">
         <div className="row workout-heading">
           <div><h1 className="eyebrow"><span className="workout-live-dot" /> LIVE-ТРЕНИРОВКА</h1>
@@ -317,6 +343,7 @@ export function Live({ entry, history, saved, canceled }: LiveProps) {
             if (previous) commit(() => previous)
           }}>Отменить последнее действие</button>
           <button className="btn" disabled={busy} onClick={() => commit((data) => data)}>Сохранить сейчас</button>
+          {!focus&&<button type="button" className="btn primary" onClick={()=>{setFocus(true);setFocusedId(nextExercise(workout)??'');window.scrollTo(0,0)}}>Режим фокуса</button>}
           <button type="button" className="btn" aria-pressed={!!designSettings.compactLive} onClick={() => void putRecord('settings', { ...designSettings, compactLive: !designSettings.compactLive }).catch(() => setError('Не удалось сохранить вид тренировки.'))}>{designSettings.compactLive ? 'Обычный вид' : 'Компактный вид'}</button>
         </div>
       </div>
@@ -329,11 +356,13 @@ export function Live({ entry, history, saved, canceled }: LiveProps) {
         <div className="row workout-actions">
           {[30, 60, 90, 120].map((seconds) => <button className="btn" key={seconds} onClick={() => beginRest(seconds)}>{seconds} с</button>)}
           <button className="btn" disabled={!left} onClick={() => {
-            if (workout.rest?.endsAt) changeRest({ total: workout.rest.total, remaining: restSeconds(workout.rest, Date.now()) })
-            else if (workout.rest) { prepareSound(); changeRest({ total: workout.rest.total, endsAt: Date.now() + left * 1000 }) }
+            prepareSound()
+            changeRest(toggleRest(latest.current.rest,Date.now()))
           }}>{workout.rest?.remaining ? 'Продолжить отдых' : 'Пауза отдыха'}</button>
           <button className="btn" onClick={() => changeRest(undefined)} disabled={!workout.rest}>Сбросить</button>
+          {[-15,15].map(delta=><button type="button" className="btn" key={delta} disabled={!workout.rest} onClick={()=>changeRest(editRest(latest.current.rest,delta,Date.now()))}>{delta>0?'+15':'−15'} с</button>)}
         </div>
+        <div className="row live-custom-rest"><label className="field">Свой отдых, с<input type="number" inputMode="numeric" min={5} max={900} step={1} value={customRest} onChange={e=>setCustomRest(e.target.value)}/></label><button className="btn" type="button" disabled={!Number.isInteger(Number(customRest))||Number(customRest)<5||Number(customRest)>900} onClick={()=>beginRest(Number(customRest))}>Запустить свой таймер</button></div>
         <div className="row workout-actions">
           <label className="row"><input type="checkbox" checked={Boolean(preferences?.sound)} onChange={(event) => {
             if (event.target.checked && window.AudioContext) {
@@ -344,7 +373,14 @@ export function Live({ entry, history, saved, canceled }: LiveProps) {
           }} />Звук</label>
           <label className="row"><input type="checkbox" checked={Boolean(preferences?.vibrate)} onChange={(event) =>
             void putRecord('workoutPreferences', { ...preferences, id: 'rest', vibrate: event.target.checked }).catch(() => setError('Не удалось сохранить настройки вибрации.'))} />Вибрация</label>
+          {voiceAvailable&&<label className="row"><input type="checkbox" checked={Boolean(preferences?.voice)} onChange={event=>{
+            setVoiceMessage('');
+            void putRecord('workoutPreferences',{...preferences,id:'rest',voice:event.target.checked}).catch(()=>setError('Не удалось сохранить настройки голоса.'));
+          }}/>Голос</label>}
+          {voiceAvailable&&preferences?.voice&&<button className="btn" type="button" onClick={()=>{try{setVoiceMessage(speakRestEnd()?'Проверка локального голоса':'Нет установленного локального русского голоса.')}catch{setVoiceMessage('Не удалось воспроизвести голос.')}}}>Проверить голос</button>}
         </div>
+        {voiceMessage&&<p className="muted" role="status">{voiceMessage}</p>}
+        {preferences?.voice&&<small className="muted">Голос работает только при доступном локальном русском голосе и открытой тренировке.</small>}
       </div>
       <details className={'panel workout-live-advice coach-status coach-' + recovery.level} open={recovery.level === 'stop' || recovery.level === 'rest'}>
         <summary>{recovery.label}</summary>
@@ -354,8 +390,13 @@ export function Live({ entry, history, saved, canceled }: LiveProps) {
       </details>
       {calculator !== null && <div className="stack"><PlateCalculator key={calculator} initial={calculator}/><button type="button" className="btn" onClick={() => setCalculator(null)}>Закрыть калькулятор</button></div>}
       <div className="panel row between"><span>Шаг изменения веса</span><div className="pill-list">{[0.5, 1, 2.5, 5].map(step => <button type="button" className={'chip' + (step === weightStep ? ' selected' : '')} aria-pressed={step === weightStep} key={step} onClick={() => setWeightStep(step)}>{step.toLocaleString('ru')} кг</button>)}</div></div>
-      {workout.exercises.map((exercise, index) => (
-        <article className="panel stack" key={exercise.id}>
+      {workout.exercises.length>0&&<div className="panel stack live-exercise-nav">
+        <label className="field">{focus?'Текущее упражнение':'Перейти к упражнению'}<select value={currentId??''} onChange={event=>goToExercise(event.target.value)}>{workout.exercises.map((e,i)=><option key={e.id} value={e.id}>{i+1}. {e.name} · {e.sets.filter(s=>s.doneAt!==undefined).length}/{e.sets.length}</option>)}</select></label>
+        <div className="row"><button className="btn" type="button" onClick={()=>goToExercise(nextExercise(workout,currentId))}>Следующее незавершённое</button>{currentExercise&&<span className="muted">Упражнение {workout.exercises.findIndex(e=>e.id===currentId)+1} из {workout.exercises.length}</span>}</div>
+      </div>}
+      {visibleExercises.map((exercise) => {
+        const index=workout.exercises.findIndex(item=>item.id===exercise.id)
+        return <article className="panel stack live-exercise-card" id={'live-exercise-'+exercise.id} key={exercise.id}>
           <div className="row workout-heading">
             <div><p className="eyebrow">{exercise.muscle}</p><h2>{exercise.name}</h2>{exercise.superset?.trim() && <span className="pro-group">Суперсет {exercise.superset.trim()}</span>}</div>
             <div className="row workout-actions">
@@ -376,7 +417,7 @@ export function Live({ entry, history, saved, canceled }: LiveProps) {
           {exercise.sets.map((set, setIndex) => {
             const change = (values: Partial<WorkoutSet>) => setValues(exercise.id, set.id, values)
             const done = set.doneAt !== undefined
-            const previous = matchingSet(previousSets(history, exercise.exerciseId), set.kind, exercise.sets.slice(0, setIndex).filter(item => item.kind === set.kind).length)
+            const previous = matchingSet(previousByExercise.get(exercise.exerciseId)??[], set.kind, exercise.sets.slice(0, setIndex).filter(item => item.kind === set.kind).length)
             const max = exercise.mode === 'weight' && done && set.kind !== 'warmup' ? estimatedMax(set.kg, set.reps) : undefined
             const barbell = catalog.find(item => item.id === exercise.exerciseId)?.equipment === 'Штанга'
             return (
@@ -436,18 +477,27 @@ export function Live({ entry, history, saved, canceled }: LiveProps) {
             <button className="btn" onClick={() => commit((data) => ({ ...data, exercises: data.exercises.filter((item) => item.id !== exercise.id) }), true)}>Удалить упражнение</button>
           </div>
         </article>
-      ))}
+      })}
       <div className="panel stack">
         {!workout.exercises.length && <p className="muted">Добавьте упражнение, чтобы записать первый подход.</p>}
         <button className="btn primary" disabled={busy} onClick={() => setPicker('add')}>＋ Добавить упражнение</button>
         <label className="field">Заметка о тренировке <textarea value={workout.note} maxLength={2000}
           onChange={(event) => commit((data) => ({ ...data, note: event.target.value }))} /></label>
-        {error && <p role="alert">{error}</p>}
+        {error && !focus && <p role="alert">{error}</p>}
         <div className="row workout-actions">
           <button className="btn primary" disabled={busy} onClick={() => void finish()}>Завершить тренировку</button>
           <button className="btn danger" disabled={busy} onClick={() => void cancel()}>Отменить тренировку</button>
         </div>
       </div>
+      {focus&&<div className="live-focus-dock">
+        <div><small>{workout.rest&&left>0?'Отдых':'Подходы'}</small><strong>{workout.rest&&left>0?duration(left):summary.completed+'/'+summary.planned}</strong></div>
+        <button className="btn" type="button" onClick={()=>setPicker('add')} disabled={busy}>＋ Упражнение</button>
+        <button className="btn primary" type="button" disabled={busy||!!workout.pausedAt||!currentExercise?.sets.some(s=>s.doneAt===undefined)} onClick={()=>{
+          const next=currentExercise?.sets.find(s=>s.doneAt===undefined);
+          if(next&&currentExercise)toggleSet(currentExercise,next);
+        }}>✓ След. подход</button>
+        {error&&<p role="alert" className="live-dock-error">{error}</p>}
+      </div>}
     </section>
   )
 }

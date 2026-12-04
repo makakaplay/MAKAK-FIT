@@ -50,7 +50,7 @@ const checks: Record<string, z.ZodType> = {
     id: local, hideCalories: z.boolean().optional(), hideBodyCharts: z.boolean().optional(),
     waterGoal: positive.max(15000).optional(), mealNames: stringList.optional(), cycleEnabled: z.boolean().optional(),
   }),
-  workoutPreferences: z.object({ id: z.literal('rest'), sound: z.boolean().optional(), vibrate: z.boolean().optional() }),
+  workoutPreferences: z.object({ id: z.literal('rest'), sound: z.boolean().optional(), vibrate: z.boolean().optional(), voice:z.boolean().optional() }),
   workouts: workoutOptions,
   activeWorkout: workoutOptions,
   programs: z.object({

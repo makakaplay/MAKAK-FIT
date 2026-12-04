@@ -1,4 +1,6 @@
-# MAKAK FIT 2.2 · Motion Design
+# MAKAK FIT 2.3 · LIVE Experience
+
+[LIVE Experience: behavior and limitations](LIVE_2.3.md).
 
 [Motion design: behavior and QA](MOTION_2.2.md).
 

@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { deleteRecord, newId, putRecord, today, useCollection } from '../store'
 import { activeSeconds, computeRecords, duration, newSet, recordLabels, sessionTotals } from './engine'
 import type { PersonalRecord, RecordKind, WorkoutRow } from './engine'
@@ -25,7 +25,8 @@ export function Workouts({ page, navigate }: WorkoutsProps) {
   const [source, setSource] = useState('')
   const [startBusy, setStartBusy] = useState(false)
   const [tools, setTools] = useState(false)
-  const history = [...useCollection<WorkoutRow>('workouts')].sort((a, b) => b.data.startedAt - a.data.startedAt)
+  const storedHistory=useCollection<WorkoutRow>('workouts')
+  const history=useMemo(()=>[...storedHistory].sort((a,b)=>b.data.startedAt-a.data.startedAt),[storedHistory])
   const active = useCollection<WorkoutRow>('activeWorkout').find((item) => item.id === 'current')
   const programs = useCollection<Program>('programs').filter((program) => !program.archived)
   const catalog = useExercises()
@@ -89,6 +90,8 @@ export function Workouts({ page, navigate }: WorkoutsProps) {
       {page === 'library' ? <Library /> : page === 'programs' ? <Programs start={(title, program) => void start(title, program)} />
         : page === 'records' ? <Records history={history} /> : selectedWorkout ? <WorkoutDetails
           key={selectedWorkout.id}
+          justSaved={message==='Тренировка сохранена.'}
+          newRecords={recentRecords}
           row={selectedWorkout}
           close={() => { setDetail(''); setMessage(''); setRecentRecords(0) }}
           start={() => void start(selectedWorkout.data.title, undefined, selectedWorkout)}
@@ -142,7 +145,7 @@ function formatDate(date: string): string {
   return Number.isNaN(stamp.getTime()) ? date : stamp.toLocaleDateString('ru', { day: 'numeric', month: 'long', year: 'numeric' })
 }
 
-function WorkoutDetails({ row, close, start, report }: { row: WorkoutRow; close: () => void; start: () => void; report: (message: string) => void }) {
+function WorkoutDetails({ row, close, start, report, justSaved,newRecords }: { row: WorkoutRow; close: () => void; start: () => void; report: (message: string) => void; justSaved:boolean;newRecords:number }) {
   const [title, setTitle] = useState(row.data.title)
   const [date, setDate] = useState(row.date)
   const [note, setNote] = useState(row.data.note)
@@ -157,6 +160,7 @@ function WorkoutDetails({ row, close, start, report }: { row: WorkoutRow; close:
         <button className="btn" onClick={() => void putRecord('programs', workoutTemplate(row.data))
           .then(() => report('Тренировка сохранена как шаблон.')).catch(() => report('Не удалось сохранить шаблон.'))}>Сохранить как шаблон</button>
       </div>
+      {justSaved&&<div className="live-finish-hero"><p className="eyebrow">MAKAK FIT · SESSION COMPLETE</p><h2>Тренировка завершена</h2><p>{totals.completed} из {totals.planned} подходов записано · {newRecords} новых личных рекордов</p><progress value={totals.completed} max={totals.planned||1} aria-label="Итог выполненных подходов"/><p className="muted">История сохранена на устройстве. Отдохните и оцените самочувствие.</p></div>}
       <div><p className="eyebrow">{formatDate(row.date)}</p><h1 className="workout-page-title">{row.data.title}</h1></div>
       <div className="workout-metric-grid">
         <div><strong>{duration(activeSeconds(row.data, row.data.endedAt ?? row.data.startedAt))}</strong><span>Время</span></div>

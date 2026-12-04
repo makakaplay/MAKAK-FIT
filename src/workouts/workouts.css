@@ -174,3 +174,23 @@
 .pro-bar-fill { transform-origin:bottom; transition:height var(--motion-normal) var(--motion-ease); }
 :root[data-motion-style=smooth] .pro-bar-fill { animation:bar-rise 260ms var(--motion-ease) both; }
 .muscle-track span { transition:width var(--motion-normal) var(--motion-ease); }
+
+/* 2.3 · LIVE Experience */
+.live-exercise-card { scroll-margin-top:100px; }
+.live-custom-rest { align-items:end; }
+.live-custom-rest .field { flex:0 1 130px; }
+.live-focus-header { position:sticky; top:0; z-index:12; display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:.6rem; padding:.75rem; background:var(--surface); border:1px solid var(--line); border-radius:16px; }
+.app-shell:has(.live-focus) .sidebar,.app-shell:has(.live-focus) .topbar,.app-shell:has(.live-focus) .bottom-nav { display:none; }
+.app-shell:has(.live-focus) .workspace { margin-left:0; }
+.app-shell:has(.live-focus) .app-content { max-width:860px; padding-top:max(.7rem,env(safe-area-inset-top)); padding-bottom:calc(7rem + env(safe-area-inset-bottom)); }
+.live-focus .live-exercise-card .btn { min-height:46px; }
+.live-focus-dock { position:fixed; bottom:0; left:0; right:0; z-index:16; background:var(--surface); border-top:1px solid var(--line); padding:.65rem max(.7rem,env(safe-area-inset-right)) max(.7rem,env(safe-area-inset-bottom)) max(.7rem,env(safe-area-inset-left)); display:flex; flex-wrap:wrap; align-items:center; gap:.45rem; justify-content:center; box-shadow:0 -8px 26px #0002; }
+.live-focus-dock > div { display:grid; min-width:62px; font-variant-numeric:tabular-nums; }
+.live-focus-dock small { color:var(--muted); font-size:.72rem; }
+.live-focus-dock > div strong { font-size:1.2rem; }
+.live-focus-dock .btn { flex:0 1 auto; min-height:49px; }
+.live-dock-error { flex:1 0 100%; color:var(--danger); text-align:center; }
+.live-finish-hero { padding:1.15rem; display:grid; gap:.65rem; background:linear-gradient(135deg,color-mix(in srgb,var(--accent) 15%,var(--panel)),var(--surface)); border:1px solid var(--accent); border-radius:18px; }
+.live-finish-hero h2 { font-size:clamp(1.45rem,5vw,2.1rem); }
+.live-finish-hero progress { width:100%; accent-color:var(--accent); }
+@media(max-width:475px){.live-focus-dock .btn { flex:1 1 95px; font-size:.8rem; padding-inline:.35rem; } .live-focus-header .btn{font-size:.84rem;} .live-focus .workout-set .field input[type=number]{font-size:1.25rem;min-height:48px;}}
