@@ -4,6 +4,7 @@ import { exerciseCatalog, normalizeExerciseSearch } from './catalog'
 import { Library, useExercises } from './Library'
 import type { Workout } from './engine'
 import { scheduleDates } from './schedule'
+import { TrainingCyclesPanel } from './TrainingCyclesPanel'
 
 export interface PlanItem {
   exerciseId: string
@@ -112,6 +113,7 @@ export function Programs({ start }: { start: (title: string, program?: Program) 
   const programs = useCollection<Program>('programs')
   const catalog = useExercises()
   const [editing, setEditing] = useState<Program | null>(null)
+  const [cyclesOpen, setCyclesOpen] = useState(false)
   const [showArchived, setShowArchived] = useState(false)
   const [plan, setPlan] = useState<Program | null>(null)
   const [date, setDate] = useState(today())
@@ -204,6 +206,7 @@ export function Programs({ start }: { start: (title: string, program?: Program) 
     window.setTimeout(() => URL.revokeObjectURL(url), 1000)
   }
 
+  if (cyclesOpen) return <TrainingCyclesPanel programs={builtInPrograms} onClose={() => setCyclesOpen(false)}/>
   if (exerciseHistory) return <Library initialExercise={exerciseHistory} historyFirst close={() => setExerciseHistory('')}/>
   if (editing && picker !== null) return <Library close={() => setPicker(null)} choose={exercise => {
     updateItem(picker, { exerciseId: exercise.id })
@@ -273,6 +276,7 @@ export function Programs({ start }: { start: (title: string, program?: Program) 
       <div className="panel stack">
         <h1 className="workout-page-title">Программы тренировок</h1>
         <div className="row workout-actions">
+          <button className="btn" type="button" onClick={() => setCyclesOpen(true)}>Готовые многонедельные программы</button>
           <button className="btn primary" onClick={() => { setMessage(''); setEditing({ id: newId(), title: '', description: '', days: [], exercises: [{ ...blankItem }] }) }}>＋ Моя программа</button>
           <label className="field">Импорт шаблона <input type="file" accept=".json,application/json"
             onChange={(event) => { const file = event.target.files?.[0]; if (file) void importTemplate(file) }} /></label>

@@ -11,3 +11,23 @@ export function scheduleDates(start: string, weeks: number, days: readonly numbe
   }
   return result
 }
+
+export type TrainingSlot = { day: number; template: string }
+
+export function cycleSchedule(start: string, weeks: number, slots: readonly TrainingSlot[], occupied: readonly string[]) {
+  const sessions: { date: string; template: string }[] = []
+  const skipped: string[] = []
+  const byDay = new Map(slots.map(slot => [slot.day, slot.template]))
+  if (!slots.length || byDay.size !== slots.length || slots.some(slot => !Number.isInteger(slot.day) || slot.day < 0 || slot.day > 6)) {
+    return { sessions, skipped }
+  }
+  const booked = new Set(occupied)
+  for (const date of scheduleDates(start, weeks, [...byDay.keys()])) {
+    const weekday = new Date(date + 'T12:00').getDay()
+    const template = byDay.get(weekday)
+    if (!template) continue
+    if (booked.has(date)) skipped.push(date)
+    else sessions.push({ date, template })
+  }
+  return { sessions, skipped }
+}
