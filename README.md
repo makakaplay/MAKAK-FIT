@@ -1,4 +1,6 @@
-# MAKAK FIT 1.2 · Premium Design
+# MAKAK FIT 1.3 · Workout PRO
+
+Новые тренировочные инструменты: [WORKOUT_1.3.md](WORKOUT_1.3.md).
 
 Визуальные изменения и ограничения: [DESIGN_1.2.md](DESIGN_1.2.md).
 

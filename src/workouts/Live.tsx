@@ -7,6 +7,9 @@ import { activeSeconds, computeRecords, duration, newSet, restSeconds, sessionTo
 import type { RestTimer, SetKind, Workout, WorkoutExercise, WorkoutRow, WorkoutSet } from './engine'
 import { Library } from './Library'
 import { useSettings } from '../profile'
+import { previousSets, matchingSet, copyLoad, estimatedMax } from './pro'
+import { PlateCalculator, setLabel } from './ProPanels'
+import { useExercises } from './Library'
 
 interface LiveProps {
   entry: WorkoutRow
@@ -41,13 +44,14 @@ function SetNumber({ label, field, set, change }: {
 }
 
 export function makeExercise(exercise: Exercise, history: WorkoutRow[], count = 1, target?: { kg?: number; reps?: number; rest?: number }): WorkoutExercise {
-  const previous = [...history].sort((a, b) => b.data.startedAt - a.data.startedAt)
-    .flatMap((record) => record.data.exercises.filter((entry) => entry.exerciseId === exercise.id)
-      .flatMap((entry) => [...entry.sets].reverse().filter((set) => set.doneAt !== undefined && set.kind === 'work')))[0]
+  const previous = previousSets(history, exercise.id)
   return {
     id: newId(), exerciseId: exercise.id, name: exercise.name, muscle: exercise.muscle, mode: exercise.mode,
     rest: target?.rest ?? 90,
-    sets: Array.from({ length: count }, () => newSet({ kg: target?.kg ?? previous?.kg, reps: target?.reps ?? previous?.reps })),
+    sets: Array.from({ length: count }, (_, index) => {
+      const load = copyLoad(matchingSet(previous, 'work', index))
+      return newSet({ ...load, kg: target?.kg ?? load.kg, reps: target?.reps ?? load.reps })
+    }),
   }
 }
 
@@ -82,6 +86,9 @@ export function Live({ entry, history, saved, canceled }: LiveProps) {
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const designSettings = useSettings()
+  const catalog = useExercises()
+  const [calculator, setCalculator] = useState<number | null>(null)
+  const [weightStep, setWeightStep] = useState(2.5)
   const [saveStatus, setSaveStatus] = useState<'saving' | 'saved' | 'failed'>(pending?.failed ? 'failed' : pending ? 'saving' : 'saved')
   const recent = history.filter((entry) => Date.now() - (entry.data.endedAt ?? entry.data.startedAt) < 48 * 3600000)
   const heavy = recent.filter((entry) => entry.data.exercises.some((exercise) => exercise.sets.some((set) =>
@@ -346,10 +353,12 @@ export function Live({ entry, history, saved, canceled }: LiveProps) {
         <p>{recovery.advice}</p>
         {recovery.factors.length > 0 && <ul>{recovery.factors.map((factor) => <li key={factor}>{factor}</li>)}</ul>}
       </details>
+      {calculator !== null && <div className="stack"><PlateCalculator key={calculator} initial={calculator}/><button type="button" className="btn" onClick={() => setCalculator(null)}>Закрыть калькулятор</button></div>}
+      <div className="panel row between"><span>Шаг изменения веса</span><div className="pill-list">{[0.5, 1, 2.5, 5].map(step => <button type="button" className={'chip' + (step === weightStep ? ' selected' : '')} aria-pressed={step === weightStep} key={step} onClick={() => setWeightStep(step)}>{step.toLocaleString('ru')} кг</button>)}</div></div>
       {workout.exercises.map((exercise, index) => (
         <article className="panel stack" key={exercise.id}>
           <div className="row workout-heading">
-            <div><p className="eyebrow">{exercise.muscle}</p><h2>{exercise.name}</h2></div>
+            <div><p className="eyebrow">{exercise.muscle}</p><h2>{exercise.name}</h2>{exercise.superset?.trim() && <span className="pro-group">Суперсет {exercise.superset.trim()}</span>}</div>
             <div className="row workout-actions">
               <button className="btn" disabled={index === 0 || busy} aria-label="Переместить упражнение вверх" onClick={() => moveExercise(index, -1)}>↑</button>
               <button className="btn" disabled={index === workout.exercises.length - 1 || busy} aria-label="Переместить упражнение вниз" onClick={() => moveExercise(index, 1)}>↓</button>
@@ -367,9 +376,14 @@ export function Live({ entry, history, saved, canceled }: LiveProps) {
           {exercise.sets.map((set, setIndex) => {
             const change = (values: Partial<WorkoutSet>) => setValues(exercise.id, set.id, values)
             const done = set.doneAt !== undefined
+            const previous = matchingSet(previousSets(history, exercise.exerciseId), set.kind, exercise.sets.slice(0, setIndex).filter(item => item.kind === set.kind).length)
+            const max = exercise.mode === 'weight' && done && set.kind !== 'warmup' ? estimatedMax(set.kg, set.reps) : undefined
+            const barbell = catalog.find(item => item.id === exercise.exerciseId)?.equipment === 'Штанга'
             return (
               <fieldset key={set.id} className={`workout-fieldset workout-set stack${done ? ' workout-set-done' : ''}`}>
                 <legend>Подход {setIndex + 1}{done ? ' · Выполнен' : ''}</legend>
+                {previous && <div className="row between previous-set"><span>Прошлый: <strong>{setLabel(previous) || '—'}</strong></span>{!done && <button className="btn subtle" type="button" onClick={() => change(copyLoad(previous))}>Повторить</button>}</div>}
+                {max !== undefined && <p className="muted">Оценка 1ПМ: {max.toLocaleString('ru')} кг</p>}
                 <div className="grid workout-form-grid">
                   {(exercise.mode === 'weight' || exercise.mode === 'body') && <>
                     {exercise.mode === 'weight' && <SetNumber label="Вес, кг" field="kg" set={set} change={change} />}
@@ -384,13 +398,17 @@ export function Live({ entry, history, saved, canceled }: LiveProps) {
                     onClick={() => toggleSet(exercise, set)}>{done ? 'Снять отметку' : '✓ Выполнен'}</button>
                 </div>
                 {exercise.mode === 'weight' && <div className="row workout-actions">
-                  {[-2.5, 2.5].map((delta) => <button className="btn" key={delta}
+                  {[-weightStep, weightStep].map((delta) => <button className="btn" key={delta}
                     onClick={() => change({ kg: Math.round(Math.min(2000, Math.max(0, (set.kg ?? 0) + delta)) * 100) / 100 })}>
                     {delta > 0 ? '+' : '−'}{Math.abs(delta).toLocaleString('ru')} кг
                   </button>)}
+                  {barbell && <button type="button" className="btn" onClick={() => setCalculator(set.kg ?? 60)}>Блины</button>}
                   {done && <time className="muted" dateTime={new Date(set.doneAt ?? 0).toISOString()}>
                     {new Date(set.doneAt ?? 0).toLocaleTimeString('ru', { hour: '2-digit', minute: '2-digit' })}
                   </time>}
+                </div>}
+                {(exercise.mode === 'weight' || exercise.mode === 'body') && !done && <div className="row workout-actions">
+                  {[-1, 1].map(delta => <button className="btn" type="button" key={delta} onClick={() => change({ reps: Math.min(999, Math.max(0, (set.reps ?? 0) + delta)) })}>{delta > 0 ? '+1' : '−1'} повт.</button>)}
                 </div>}
                 <details>
                   <summary>RIR, RPE, сторона и заметка</summary>
@@ -414,6 +432,7 @@ export function Live({ entry, history, saved, canceled }: LiveProps) {
             <button className="btn" disabled={!exercise.sets.length} onClick={() => modifyExercise(exercise.id, (item) => ({
               ...item, sets: [...item.sets, newSet(item.sets.at(-1))],
             }), true)}>Копировать подход</button>
+            {exercise.mode === 'weight' && <button className="btn" type="button" onClick={() => modifyExercise(exercise.id, item => ({ ...item, sets: [...item.sets, newSet({ kind: 'drop' })] }), true)}>＋ Дроп-сет</button>}
             <button className="btn" onClick={() => commit((data) => ({ ...data, exercises: data.exercises.filter((item) => item.id !== exercise.id) }), true)}>Удалить упражнение</button>
           </div>
         </article>

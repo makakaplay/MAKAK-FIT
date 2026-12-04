@@ -4,6 +4,7 @@ import { deleteRecord, newId, putRecord, useCollection } from '../store'
 import { exerciseCatalog, modes } from './catalog'
 import type { Exercise } from './catalog'
 import type { Mode, WorkoutRow } from './engine'
+import { ExerciseProgress } from './ProPanels'
 
 export function useExercises() {
   const personal = useCollection<Exercise>('exercises')
@@ -173,6 +174,8 @@ export function Library({ choose, close }: LibraryProps) {
         <div className="row workout-actions">{alternatives.map((exercise) => (
           <button className="btn" key={exercise.id} onClick={() => setSelectedId(exercise.id)}>{exercise.name}</button>
         ))}</div>
+        <h3>Динамика результатов</h3>
+        <ExerciseProgress key={selected.id} history={history} exerciseId={selected.id}/>
         <h3>Выполнение</h3>
         {sessions.length ? <ul>{sessions.slice(0, 12).map((row) => (
           <li key={row.id}><time dateTime={row.date}>{row.date}</time> · {row.data.title}</li>

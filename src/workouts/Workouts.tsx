@@ -7,6 +7,7 @@ import { Live, makeExercise } from './Live'
 import { builtInPrograms, Programs, workoutTemplate } from './Programs'
 import type { Program } from './Programs'
 import './workouts.css'
+import { PlateCalculator, MuscleSummary } from './ProPanels'
 
 interface WorkoutsProps {
   page: string
@@ -23,6 +24,7 @@ export function Workouts({ page, navigate }: WorkoutsProps) {
   const [recentRecords, setRecentRecords] = useState(0)
   const [source, setSource] = useState('')
   const [startBusy, setStartBusy] = useState(false)
+  const [tools, setTools] = useState(false)
   const history = [...useCollection<WorkoutRow>('workouts')].sort((a, b) => b.data.startedAt - a.data.startedAt)
   const active = useCollection<WorkoutRow>('activeWorkout').find((item) => item.id === 'current')
   const programs = useCollection<Program>('programs').filter((program) => !program.archived)
@@ -114,6 +116,8 @@ export function Workouts({ page, navigate }: WorkoutsProps) {
               )}
             </>}
           </section>
+          <button type="button" className="btn" aria-expanded={tools} onClick={() => setTools(!tools)}>{tools ? 'Скрыть инструменты PRO' : 'Инструменты PRO · блины и нагрузка'}</button>
+          {tools && <><PlateCalculator/><MuscleSummary workouts={history.filter(row => row.date >= today(new Date(Date.now() - 6 * 86400000)) && row.date <= today()).map(row => row.data)}/><p className="muted">Нагрузка за последние 7 календарных дней.</p></>}
           <section className="panel stack">
             <div className="row workout-heading"><h2>История тренировок</h2><span className="muted">{history.length}</span></div>
             {history.length === 0 && <p className="empty">Завершённые тренировки появятся здесь.</p>}
@@ -168,6 +172,7 @@ function WorkoutDetails({ row, close, start, report }: { row: WorkoutRow; close:
           </li>
         ))}</ol>
       </article>)}
+      <MuscleSummary workouts={[row.data]}/>
       {row.data.note && <p>{row.data.note}</p>}
       {edit && <form className="stack" onSubmit={(event) => {
         event.preventDefault()

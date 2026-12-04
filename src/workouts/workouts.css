@@ -132,3 +132,21 @@
   .workout-live .workout-metric-grid span { font-size: .72rem; }
   .workout-set .workout-complete { grid-column: 1 / -1; width: 100%; }
 }
+
+
+/* Workout PRO */
+.previous-set { border: 1px solid var(--line); background: var(--panel); border-radius: 12px; padding: .5rem .65rem; font-size: .82rem; color: var(--muted); }
+.previous-set strong { color: var(--text); }
+.previous-set .btn { font-size: .8rem; }
+.pro-group { display: inline-block; font-size: .75rem; color: var(--accent); margin-top: .3rem; padding: .2rem .55rem; background: var(--surface); border-radius: 99px; }
+.plate-visual { position: relative; display: flex; align-items: center; gap: .3rem; min-height: 100px; padding: .6rem; overflow-x: auto; }
+.plate-shaft { position: absolute; inset: calc(50% - 4px) .6rem auto; height: 8px; background: var(--muted); border-radius: 99px; }
+.plate-disc { position: relative; min-width: 46px; padding: .2rem; background: var(--raised); border: 2px solid var(--accent); border-radius: 9px; display: grid; align-content: center; justify-items: center; line-height: 1.1; color: var(--text); font-size: .82rem; }
+.pro-chart { padding: .85rem; border-radius: 16px; border: 1px solid var(--line); background: var(--surface); }
+.pro-chart > .row strong { font-size: 1.8rem; font-variant-numeric: tabular-nums; }
+.pro-bars { height: 120px; display: flex; gap: .3rem; align-items: stretch; }
+.pro-bars > div { flex: 1; min-width: 0; border-radius: 8px; background: var(--panel); display: flex; align-items: end; overflow: hidden; }
+.pro-bar-fill { display: block; width: 100%; background: linear-gradient(var(--cyan),var(--accent)); border-radius: 6px; min-height: 2px; }
+.muscle-row { gap: .35rem; font-size: .86rem; }
+.muscle-track { height: 7px; background: var(--surface); border-radius: 99px; overflow: hidden; }
+.muscle-track span { display: block; height: 100%; background: var(--accent); border-radius: 99px; }
