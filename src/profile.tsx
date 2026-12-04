@@ -7,14 +7,14 @@ import { deleteAllRecords, putRecord, today, useCollection, writeRecords, type R
 const Backup = lazy(() => import('./backup/Backup').then(module => ({ default: module.Backup })));
 const Diagnostics = lazy(() => import('./Diagnostics').then(module => ({ default: module.Diagnostics })));
 
-export const themes = ['Neon', 'AMOLED', 'Arctic', 'Rose', 'Ocean', 'Crimson', 'Forest', 'Gold', 'Graphite', 'Custom'] as const;
+export const themes = ['Neon', 'AMOLED', 'Arctic', 'Rose', 'Ocean', 'Crimson', 'Forest', 'Gold', 'Graphite', 'Aurora', 'Copper', 'Custom'] as const;
 export type Theme = typeof themes[number];
 const colors: Record<Theme, [string, string, string]> = {
   Neon: ['#0B0D12', '#8B5CF6', '#22D3EE'], AMOLED: ['#000000', '#A78BFA', '#67E8F9'],
   Arctic: ['#EEF5FF', '#1D4ED8', '#0E7490'], Rose: ['#160D18', '#F472B6', '#C4B5FD'],
   Ocean: ['#07151E', '#2DD4BF', '#7DD3FC'], Crimson: ['#170D11', '#FB7185', '#FDA4AF'],
   Forest: ['#0A150F', '#4ADE80', '#6EE7B7'], Gold: ['#17130B', '#FBBF24', '#FDE68A'],
-  Graphite: ['#14161A', '#CBD5E1', '#A5B4FC'], Custom: ['#0B0D12', '#C4B5FD', '#67E8F9'],
+  Graphite: ['#14161A', '#CBD5E1', '#A5B4FC'], Aurora: ['#0C1820','#75E4C3','#A4B8FF'], Copper: ['#1D1512','#FFBB94','#F4D6A0'], Custom: ['#0B0D12', '#C4B5FD', '#67E8F9'],
 };
 
 export type Profile = Row & {
@@ -28,6 +28,7 @@ export type Settings = Row & {
   theme: Theme; autoTheme?: boolean; customAccent?: string; glow?: number; animation?: boolean;
   dashboard?: string[]; hidden?: string[]; reminders?: boolean;
   compactLive?: boolean; haptics?: boolean; quickActions?: boolean; lockAfterBackground?: boolean; motionStyle?: 'smooth' | 'minimal';
+  dashboardLayout?: 'standard'|'wide'; textSize?: 'normal'|'large'; highContrast?:boolean; lowEffects?:boolean; restSound?:'classic'|'soft'|'bright';
 };
 export const defaultSettings: Settings = { id: 'local', theme: 'Neon', animation: true, glow: 65 };
 const weekdays = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'];
@@ -51,12 +52,16 @@ export function useTheme(settings: Settings) {
       // Do not blend light and dark text/backgrounds: it can reduce contrast.
       const sameScheme=previous!==undefined&&(previous==='Arctic')===(current==='Arctic');
       window.clearTimeout(timer);
-      if(previous!==current&&sameScheme&&settings.animation!==false&&settings.motionStyle!=='minimal'&&!matchMedia('(prefers-reduced-motion: reduce)').matches){
+      if(previous!==current&&sameScheme&&settings.animation!==false&&!settings.lowEffects&&settings.motionStyle!=='minimal'&&!matchMedia('(prefers-reduced-motion: reduce)').matches){
         root.dataset.themeChanging='true';
         timer=window.setTimeout(()=>delete root.dataset.themeChanging,280);
       }else delete root.dataset.themeChanging;
       root.dataset.theme=current;
-      root.dataset.motion = settings.animation === false ? 'off' : 'on';
+      root.dataset.motion = settings.animation === false || settings.lowEffects ? 'off' : 'on';
+      root.dataset.textSize=settings.textSize??'normal';
+      root.dataset.contrast=settings.highContrast?'high':'normal';
+      root.dataset.effects=settings.lowEffects?'low':'full';
+      root.dataset.dashboardLayout=settings.dashboardLayout??'standard';
       root.dataset.motionStyle = settings.motionStyle ?? 'smooth';
       if (current === 'Custom') {
         const palette = customPalette(settings.customAccent ?? '#C4B5FD');
@@ -67,13 +72,13 @@ export function useTheme(settings: Settings) {
         document.documentElement.style.removeProperty('--on-accent');
       }
       const glow = Number.isFinite(settings.glow) ? Math.min(100, Math.max(0, settings.glow!)) : 65;
-      document.documentElement.style.setProperty('--glow-level', String(glow / 100));
+      document.documentElement.style.setProperty('--glow-level', String(settings.lowEffects?0:glow / 100));
       document.querySelector('meta[name="theme-color"]')?.setAttribute('content', colors[current]?.[0] ?? colors.Neon[0]);
     };
     apply();
     media.addEventListener('change', apply);
     return () => {media.removeEventListener('change', apply);window.clearTimeout(timer);delete root.dataset.themeChanging;};
-  }, [settings.animation, settings.autoTheme, settings.customAccent, settings.glow, settings.theme,settings.motionStyle]);
+  }, [settings.animation, settings.autoTheme, settings.customAccent, settings.glow, settings.theme,settings.motionStyle,settings.lowEffects,settings.textSize,settings.highContrast,settings.dashboardLayout]);
 }
 
 type UpdateProfile = (patch: Partial<Profile>) => void;
@@ -137,6 +142,11 @@ export function ThemeOptions({ settings, change, extended = false }: { settings:
       <label className="field">Пользовательский акцент<input aria-label="Пользовательский акцент" type="color" value={settings.customAccent ?? '#C4B5FD'} onChange={e => change({ customAccent: e.target.value, theme: 'Custom', autoTheme: false })}/><span className="muted">Слишком тёмный акцент автоматически осветляется для читаемости.</span></label>
       <label className="check"><input type="checkbox" checked={settings.quickActions !== false} onChange={e => change({ quickActions: e.target.checked })}/> Быстрые действия на главной</label>
       <label className="check"><input type="checkbox" checked={!!settings.compactLive} onChange={e => change({ compactLive: e.target.checked })}/> Компактный LIVE-интерфейс</label>
+      <label className="field">Компоновка главной<select value={settings.dashboardLayout??'standard'} onChange={e=>change({dashboardLayout:e.target.value==='wide'?'wide':'standard'})}><option value="standard">Стандартная</option><option value="wide">Панель для большого экрана</option></select></label>
+      <label className="field">Размер текста<select value={settings.textSize??'normal'} onChange={e=>change({textSize:e.target.value==='large'?'large':'normal'})}><option value="normal">Обычный</option><option value="large">Увеличенный</option></select></label>
+      <label className="check"><input type="checkbox" checked={!!settings.highContrast} onChange={e=>change({highContrast:e.target.checked})}/> Повышенный контраст</label>
+      <label className="check"><input type="checkbox" checked={!!settings.lowEffects} onChange={e=>change({lowEffects:e.target.checked})}/> Экономный визуальный режим <span className="muted">(без свечения и анимаций)</span></label>
+      <label className="field">Сигнал отдыха<select value={settings.restSound??'classic'} onChange={e=>change({restSound:e.target.value==='soft'?'soft':e.target.value==='bright'?'bright':'classic'})}><option value="classic">Классический</option><option value="soft">Мягкий</option><option value="bright">Высокий</option></select><small className="muted">Если звук включён в LIVE-тренировке.</small></label>
       <label className="check"><input type="checkbox" checked={!!settings.haptics} onChange={e => change({ haptics: e.target.checked })}/> Вибрация при отметке подхода <span className="muted">(если поддерживается устройством)</span></label>
     </div>}
   </div>;

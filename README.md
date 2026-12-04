@@ -1,4 +1,6 @@
-# MAKAK FIT 2.8 · Cloud & Security
+# MAKAK FIT 2.9 · Premium Experience
+
+[Premium Experience: changes and verification](PREMIUM_2.9.md).
 
 [Encrypted shared-folder snapshots and release signing](SECURITY_2.8.md).
 

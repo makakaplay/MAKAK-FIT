@@ -12,6 +12,7 @@ import { useExercises } from './Library'
 import { ExerciseMotion } from './ExerciseMotion'
 import { hasDemo } from './motion'
 import { restFraction } from '../uiMotion'
+import { restSound } from '../premium'
 import { editRest,nextExercise,previousIndex,speakRestEnd,toggleRest } from './liveExperience'
 
 interface LiveProps {
@@ -159,14 +160,19 @@ export function Live({ entry, history, saved, canceled }: LiveProps) {
       const context = audio.current
       const tone = context.createOscillator()
       const gain = context.createGain()
-      tone.frequency.value = 620
-      gain.gain.value = 0.1
+      const preset=restSound(designSettings.restSound)
+      const start=context.currentTime
+      tone.frequency.value=preset.frequency
+      gain.gain.setValueAtTime(.001,start)
+      gain.gain.linearRampToValueAtTime(.09,start+.025)
+      gain.gain.exponentialRampToValueAtTime(.001,start+preset.seconds)
       tone.connect(gain).connect(context.destination)
       tone.start()
-      tone.stop(context.currentTime + 0.25)
+      tone.stop(start+preset.seconds)
+      tone.onended=()=>{tone.disconnect();gain.disconnect()}
     }
     if (preferences?.vibrate) navigator.vibrate?.([100, 50, 100])
-  }, [left, activeRestEnd, preferences?.sound, preferences?.vibrate,preferences?.voice])
+  }, [left, activeRestEnd, preferences?.sound, preferences?.vibrate,preferences?.voice,designSettings.restSound])
 
   function prepareSound() {
     if (!preferences?.sound || !window.AudioContext) return

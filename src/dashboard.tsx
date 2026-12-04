@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { dashboardPresets,presetOrder,type DashboardPreset } from './premium';
 import { combinedSleep, formatMinutes, privateChart, type SleepEntry } from './journals/model';
 import { sleepDays } from './journals/sleepPro';
 import { Activity, ArrowRight, BarChart3, Calendar, ChevronRight, Droplets, Dumbbell, Footprints, Moon, Scale, Settings2, Sparkles, Utensils } from 'lucide-react';
@@ -75,13 +76,16 @@ export function Dashboard({ profile, settings, navigate, active }: { profile: Pr
 
   const date = today();
   const recent = recentDays(7);
-  const workoutDays = new Map<string, number>();
-  for (const row of workouts) workoutDays.set(row.date, (workoutDays.get(row.date) ?? 0) + 1);
+  const workoutDays = useMemo(()=>{
+    const counts=new Map<string,number>();
+    for(const row of workouts)counts.set(row.date,(counts.get(row.date)??0)+1);
+    return counts;
+  },[workouts]);
   const week = recent.map(item => ({ ...item, amount: workoutDays.get(item.key) ?? 0 }));
   const totalWeek = week.reduce((count, item) => count + item.amount, 0);
   const maxAmount = Math.max(1, ...week.map(item => item.amount));
-  const lastWorkout = [...workouts].sort((a, b) => b.data.startedAt - a.data.startedAt)[0];
-  const nextPlan = plans.filter(row => row.date >= date).sort((a, b) => a.date.localeCompare(b.date))[0];
+  const lastWorkout = useMemo(()=>workouts.reduce<Workout|undefined>((best,row)=>!best||row.data.startedAt>best.data.startedAt?row:best,undefined),[workouts]);
+  const nextPlan = useMemo(()=>plans.reduce<Planned|undefined>((best,row)=>row.date>=date&&(!best||row.date<best.date)?row:best,undefined),[plans,date]);
   const allSleep = useMemo(() => combinedSleep(sleep,devices),[sleep,devices]);
   const lastSleep = useMemo(() => {
     const latest = allSleep.find(row=>row.kind==='night' && row.date<=date && Date.parse(row.end)<=Date.now());
@@ -89,7 +93,7 @@ export function Dashboard({ profile, settings, navigate, active }: { profile: Pr
     const day = sleepDays(allSleep,latest.date,1,Date.now())[0];
     return day.night===undefined?undefined:{date:day.date,minutes:day.night};
   },[allSleep,date]);
-  const weight = body.filter(row => row.weight !== undefined).sort((a, b) => b.date.localeCompare(a.date))[0]?.weight;
+  const weight = useMemo(()=>body.reduce<Body|undefined>((best,row)=>row.weight!==undefined&&(!best||row.date>best.date)?row:best,undefined)?.weight,[body]);
   const dayFoods = nutrition.filter(row => row.date === date);
   const dayWaters = water.filter(row => row.date === date);
   const dayWellness = wellbeing.filter(row => row.date === date).at(-1);
@@ -109,6 +113,10 @@ export function Dashboard({ profile, settings, navigate, active }: { profile: Pr
   const saved = settings.dashboard?.filter((key): key is CardKey => dashboardKeys.includes(key as CardKey)) ?? [];
   const keys = [...new Set([...saved, ...dashboardKeys])];
   const hidden = settings.hidden ?? [];
+  function applyPreset(key:DashboardPreset){
+    setCustomizeError('');
+    void putRecord('settings',{...settings,dashboard:presetOrder(key,dashboardKeys)}).catch(()=>setCustomizeError('Не удалось сохранить расположение карточек.'));
+  }
   let hint = 'Запишите сон или самочувствие, чтобы увидеть персональную сводку восстановления.';
   if (dayWellness?.energy !== undefined && dayWellness.energy <= 2) {
     hint = 'Сегодня вы отметили низкую энергию. Перед нагрузкой оцените самочувствие и при необходимости выберите более лёгкую сессию.';
@@ -124,7 +132,7 @@ export function Dashboard({ profile, settings, navigate, active }: { profile: Pr
     { icon: Moon, label: 'Сон', page: 'sleep', tone: 'indigo' },
     { icon: Activity, label: 'Самочувствие', page: 'wellbeing', tone: 'green' },
   ];
-  return <div className={'dashboard stack page-content persona-' + profile.interface}>
+  return <div className={'dashboard stack page-content persona-' + profile.interface+(settings.dashboardLayout==='wide'?' dash-wide':'')}>
     <div className="page-heading dash-heading">
       <div><p className="eyebrow"><Calendar size={14}/> <DayLabel/></p><h1>Привет, {profile.name}.</h1></div>
       <button className="avatar-link" onClick={() => navigate('profile')} aria-label="Открыть профиль"><img alt="" src={art(profile.avatar ?? profile.interface)}/></button>
@@ -135,12 +143,14 @@ export function Dashboard({ profile, settings, navigate, active }: { profile: Pr
         <p>{active ? 'Продолжите с текущего подхода.' : 'Запишите подходы, вес и повторения в LIVE-режиме.'}</p>
         <button className="btn primary" onClick={() => navigate(active ? 'live' : 'workouts')}><Dumbbell size={19}/>{active ? 'Вернуться в LIVE' : 'Начать тренировку'}<ArrowRight size={17}/></button>
       </div>
-      <div className="hero-right" aria-hidden="true"><div className="hero-grid-pattern"/><div className="orb"/><img src={art(profile.interface)} alt=""/><span className="hero-edition">MAKAK / 01</span></div>
+      <div className="hero-right" aria-hidden="true"><div className="hero-grid-pattern"/><div className="orb"/><img src={art(profile.interface)} alt=""/><span className="hero-edition">MAKAK / SIGNATURE</span></div>
     </div>
     {settings.quickActions !== false && <section className="quick-actions" aria-label="Быстрые действия">{actions.map(action => <button type="button" className="quick-action" key={action.page} onClick={() => navigate(action.page)}><span className={'metric-icon ' + action.tone}><action.icon size={19}/></span><span>{action.label}</span></button>)}</section>}
     <div className="row between section-heading"><h2>Сегодня</h2><button className="btn subtle" aria-expanded={customize} onClick={() => setCustomize(!customize)}><Settings2 size={17}/> Карточки</button></div>
+    {customize && <section className="panel stack dashboard-presets"><h3>Расположение карточек</h3><div className="pill-list">{Object.entries(dashboardPresets).map(([key,preset])=><button type="button" className="chip" key={key} onClick={()=>applyPreset(key as DashboardPreset)}>{preset.label}</button>)}</div><p className="muted">Готовый порядок не меняет скрытые показатели. Можно настроить каждую карточку ниже.</p></section>}
     {customize && <DashboardOrder keys={keys} hidden={hidden} names={names} onChange={patch => { setCustomizeError(''); void putRecord('settings', { ...settings, ...patch }).catch(() => setCustomizeError('Не удалось сохранить расположение карточек.')); }}/>}
     {customizeError && <p className="error" role="alert">{customizeError}</p>}
+    <div className="dashboard-body">
     <div className="metric-grid">
       {keys.filter(key => !hidden.includes(key)).map(key => {
         const item = cards[key];
@@ -162,6 +172,7 @@ export function Dashboard({ profile, settings, navigate, active }: { profile: Pr
           <button className="btn subtle align-start" onClick={() => navigate('calendar')}>Открыть календарь <ArrowRight size={16}/></button>
         </section>
       </div>
+    </div>
     </div>
     {lastWorkout && <button className="panel shortcut" onClick={() => navigate('workouts')}><Dumbbell size={19}/> Последняя тренировка · {lastWorkout.data.title}<ChevronRight size={18}/></button>}
   </div>;

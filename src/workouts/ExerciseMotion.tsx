@@ -83,7 +83,7 @@ export function ExerciseMotion({exerciseId}:{exerciseId:string}){
   const [visible,setVisible]=useState(true);
   const clock=useRef(0);
   const host=useRef<HTMLDivElement>(null);
-  const reduced=!useMotionAllowed(settings.animation!==false);
+  const reduced=!useMotionAllowed(settings.animation!==false&&!settings.lowEffects);
   useEffect(()=>{
     const onVisibility=()=>{if(document.hidden)setPlaying(false);};
     document.addEventListener('visibilitychange',onVisibility);

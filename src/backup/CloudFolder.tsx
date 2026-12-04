@@ -70,7 +70,6 @@ export function CloudFolder(){
     },30*60*1000);
     return()=>window.clearInterval(id);
     // Session configuration is intentionally captured only for this interval.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   },[automatic,open,folder,password,repeat,selected,photos]);
   const result=review?safeFolderMerge(review.local,review.incoming):undefined;
   const count=result?Object.values(result.writes).reduce((n,r)=>n+r.length,0):0;

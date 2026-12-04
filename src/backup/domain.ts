@@ -41,11 +41,12 @@ const checks: Record<string, z.ZodType> = {
     location: shortText.optional(), previousRecords: text.optional(),
   }),
   settings: z.object({
-    theme: z.enum(['Neon', 'AMOLED', 'Arctic', 'Rose', 'Ocean', 'Crimson', 'Forest', 'Gold', 'Graphite', 'Custom']),
+    theme: z.enum(['Neon', 'AMOLED', 'Arctic', 'Rose', 'Ocean', 'Crimson', 'Forest', 'Gold', 'Graphite', 'Aurora', 'Copper', 'Custom']),
     autoTheme: z.boolean().optional(), customAccent: z.string().regex(/^#[\da-f]{6}$/i).optional(),
     glow: number.min(0).max(100).optional(), animation: z.boolean().optional(), dashboard: stringList.optional(),
     hidden: stringList.optional(), reminders: z.boolean().optional(), lockAfterBackground: z.boolean().optional(),
     quickActions: z.boolean().optional(), compactLive: z.boolean().optional(), haptics: z.boolean().optional(), motionStyle:z.enum(['smooth','minimal']).optional(),
+    dashboardLayout:z.enum(['standard','wide']).optional(),textSize:z.enum(['normal','large']).optional(),highContrast:z.boolean().optional(),lowEffects:z.boolean().optional(),restSound:z.enum(['classic','soft','bright']).optional(),
   }),
   journalSettings: z.object({
     id: local, hideCalories: z.boolean().optional(), hideBodyCharts: z.boolean().optional(),

@@ -103,7 +103,7 @@ function App() {
   const [page, query] = url.split('?');
   const date = new URLSearchParams(query).get('date') ?? undefined;
   useTheme(profile ? settings : defaultSettings);
-  useRouteMotion(surface,url,settings.animation!==false,settings.motionStyle==='minimal',ready&&!!profile&&!locked);
+  useRouteMotion(surface,url,settings.animation!==false&&!settings.lowEffects,settings.motionStyle==='minimal',ready&&!!profile&&!locked);
   useEffect(()=>{
     const media=matchMedia('(max-width:760px)');
     const changed=()=>{setMobile(media.matches);if(!media.matches)setMenu(false);};

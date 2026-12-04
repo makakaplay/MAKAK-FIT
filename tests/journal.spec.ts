@@ -17,7 +17,7 @@ test('female profile, all themes, offline journals and planning', async ({ conte
   await expect(page.getByRole('heading', { name: 'Привет, Лена.' })).toBeVisible();
 
   await page.goto('./#settings');
-  const themes = ['AMOLED', 'Arctic', 'Rose', 'Ocean', 'Crimson', 'Forest', 'Gold', 'Graphite', 'Custom', 'Neon'];
+  const themes = ['AMOLED', 'Arctic', 'Rose', 'Ocean', 'Crimson', 'Forest', 'Gold', 'Graphite', 'Aurora', 'Copper', 'Custom', 'Neon'];
   for (const theme of themes) {
     const option = page.getByRole('button', { name: theme, exact: true });
     await option.click();
@@ -25,6 +25,25 @@ test('female profile, all themes, offline journals and planning', async ({ conte
     await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
   }
 
+  await page.getByLabel('Размер текста').selectOption('large');
+  await expect(page.locator('html')).toHaveAttribute('data-text-size','large');
+  await page.getByLabel('Повышенный контраст').click();
+  await expect(page.locator('html')).toHaveAttribute('data-contrast','high');
+  await page.getByLabel('Экономный визуальный режим').click();
+  await expect(page.locator('html')).toHaveAttribute('data-motion','off');
+  await page.getByLabel('Экономный визуальный режим').click();
+  await expect(page.locator('html')).toHaveAttribute('data-motion','on');
+  await page.getByLabel('Компоновка главной').selectOption('wide');
+  await page.getByLabel('Размер текста').selectOption('normal');
+  await page.goto('./#home');
+  await expect(page.locator('.dashboard')).toHaveClass(/dash-wide/);
+  await page.getByRole('button',{name:'Карточки',exact:true}).click();
+  await page.getByRole('button',{name:'Восстановление',exact:true}).click();
+  await expect(page.locator('.metric-grid .metric').first()).toHaveAttribute('data-metric','sleep');
+  for(const width of [320,768,1440]){
+    await page.setViewportSize({width,height:900});
+    await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1)).toBe(true);
+  }
   await expect.poll(() => page.evaluate(() => Boolean(navigator.serviceWorker.controller))).toBe(true);
   await context.setOffline(true);
   await page.goto('./#library');
