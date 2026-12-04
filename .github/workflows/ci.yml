@@ -4,6 +4,11 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+    inputs:
+      publish_test_release:
+        description: Publish tested APK and PWA as a pre-release
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
@@ -67,7 +72,7 @@ jobs:
       - uses: actions/deploy-pages@v4
         id: deploy
   test-release:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || inputs.publish_test_release)
     runs-on: ubuntu-latest
     needs: [web, android]
     permissions:
