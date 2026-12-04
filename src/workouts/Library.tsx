@@ -5,6 +5,8 @@ import { exerciseCatalog, modes } from './catalog'
 import type { Exercise } from './catalog'
 import type { Mode, WorkoutRow } from './engine'
 import { ExerciseProgress } from './ProPanels'
+import { ExerciseMotion } from './ExerciseMotion'
+import { hasDemo } from './motion'
 
 export function useExercises() {
   const personal = useCollection<Exercise>('exercises')
@@ -50,6 +52,7 @@ export function Library({ choose, close }: LibraryProps) {
     && (!equipment || exercise.equipment === equipment)
     && (filter !== 'favorites' || saved.some((favorite) => favorite.id === exercise.id && favorite.favorite))
     && (filter !== 'recent' || lastResult.has(exercise.id))
+    && (filter !== 'animated' || hasDemo(exercise.id))
     && `${exercise.name} ${exercise.aliases} ${exercise.muscle} ${exercise.equipment}`.toLocaleLowerCase('ru').includes(query.trim().toLocaleLowerCase('ru'))
   ))
   if (filter === 'recent') filtered.sort((a, b) => (lastResult.get(b.id) ?? 0) - (lastResult.get(a.id) ?? 0))
@@ -154,6 +157,7 @@ export function Library({ choose, close }: LibraryProps) {
           <h1 className="workout-page-title">{selected.name}</h1>
           {selected.aliases && <p className="muted">{selected.aliases}</p>}
         </div>
+        {hasDemo(selected.id) ? <ExerciseMotion key={selected.id} exerciseId={selected.id}/> : <p className="muted">Для этого упражнения пока нет отдельной анимации. Используйте описание техники.</p>}
         {imageIsRaster && <img className="exercise-image" src={selected.image} alt={selected.name} />}
         <p>{[selected.equipment, selected.level, modes[selected.mode]].join(' · ')}</p>
         {selected.secondary && <p><strong>Дополнительная нагрузка</strong> {selected.secondary}</p>}
@@ -210,7 +214,7 @@ export function Library({ choose, close }: LibraryProps) {
           <option value="">Любое</option>{equipmentOptions.map((name) => <option key={name}>{name}</option>)}
         </select></label>
         <label className="field">Подборка <select value={filter} onChange={(event) => changeFilters(() => setFilter(event.target.value))}>
-          <option value="all">Все упражнения</option><option value="favorites">Избранные</option><option value="recent">Недавно выполненные</option>
+          <option value="all">Все упражнения</option><option value="animated">С демонстрацией</option><option value="favorites">Избранные</option><option value="recent">Недавно выполненные</option>
         </select></label>
       </div>
       <p className="muted">Найдено {filtered.length}</p>
@@ -219,7 +223,7 @@ export function Library({ choose, close }: LibraryProps) {
           <div className="row workout-heading workout-list-row" key={exercise.id}>
             <button type="button" className="workout-text-button" onClick={() => setSelectedId(exercise.id)}>
               <strong>{exercise.name}</strong>
-              <span className="muted">{exercise.muscle} · {exercise.equipment}</span>
+              <span className="muted">{exercise.muscle} · {exercise.equipment}{hasDemo(exercise.id) && <span className="motion-inline"> · MOTION</span>}</span>
             </button>
             {choose && <button className="btn" onClick={() => choose(exercise)} aria-label={`Выбрать: ${exercise.name}`}>＋</button>}
           </div>

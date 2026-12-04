@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { BackupPasswordRequired, createBackup, readBackup } from './format'
+import { APP_VERSION, BackupPasswordRequired, createBackup, readBackup } from './format'
 import { decodeText, encodeText, openZip, writeZip } from './zip'
 
 const photo = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jf5sAAAAASUVORK5CYII='
@@ -74,7 +74,7 @@ describe('2.0 archive regression',()=>{
     const bytes=await createBackup({water});
     const result=await readBackup(bytes);
     expect(result.info.schemaVersion).toBe(1);
-    expect(result.info.applicationVersion).toBe('2.0.0');
+    expect(result.info.applicationVersion).toBe(APP_VERSION);
     expect(result.data.water).toEqual(water);
   },30000);
 });

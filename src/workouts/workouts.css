@@ -150,3 +150,18 @@
 .muscle-row { gap: .35rem; font-size: .86rem; }
 .muscle-track { height: 7px; background: var(--surface); border-radius: 99px; overflow: hidden; }
 .muscle-track span { display: block; height: 100%; background: var(--accent); border-radius: 99px; }
+
+/* Exercise Animation 2.1: only one requested viewer plays, and only while visible. */
+.exercise-motion { background:var(--surface); padding:clamp(.65rem,2vw,1.15rem); border:1px solid var(--line); border-radius:18px; min-width:0; }
+.motion-scene { display:block; width:100%; max-height:350px; background:radial-gradient(ellipse at 50% 45%,color-mix(in srgb,var(--accent) 10%,var(--surface)),var(--panel)); border:1px solid var(--line); border-radius:14px; }
+.motion-tag { padding:.28rem .6rem; border:1px solid var(--line); color:var(--muted); font-size:.75rem; border-radius:999px; white-space:nowrap; }
+.motion-speed { min-width:76px; flex:0 1 auto; }
+.motion-inline { color:var(--accent); font-size:.72rem; letter-spacing:.04em; font-weight:750; }
+.motion-legend { display:flex; flex-wrap:wrap; gap:.65rem; font-size:.83rem; align-items:center; }
+.motion-legend span { display:inline-flex; gap:.35rem; align-items:center; }
+.motion-dot { display:inline-block; width:10px; height:10px; border-radius:50%; flex-shrink:0; }
+.motion-dot.primary { background:var(--accent); }.motion-dot.secondary { background:var(--cyan); }
+.motion-cue { border-left:3px solid var(--accent); padding:.55rem .7rem; background:var(--panel); border-radius:8px; }
+.motion-cue p { margin:.25rem 0 0; }
+.exercise-motion .row { flex-wrap:wrap; }
+.exercise-motion input[type=range] { width:100%; }

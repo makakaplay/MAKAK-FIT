@@ -9,6 +9,8 @@ import { useSettings } from '../profile'
 import { previousSets, matchingSet, copyLoad, estimatedMax } from './pro'
 import { PlateCalculator, setLabel } from './ProPanels'
 import { useExercises } from './Library'
+import { ExerciseMotion } from './ExerciseMotion'
+import { hasDemo } from './motion'
 
 interface LiveProps {
   entry: WorkoutRow
@@ -87,6 +89,7 @@ export function Live({ entry, history, saved, canceled }: LiveProps) {
   const designSettings = useSettings()
   const catalog = useExercises()
   const [calculator, setCalculator] = useState<number | null>(null)
+  const [motionExercise,setMotionExercise] = useState<string|null>(null)
   const [weightStep, setWeightStep] = useState(2.5)
   const [saveStatus, setSaveStatus] = useState<'saving' | 'saved' | 'failed'>(pending?.failed ? 'failed' : pending ? 'saving' : 'saved')
   const { assessment: recovery } = useCoach()
@@ -362,6 +365,7 @@ export function Live({ entry, history, saved, canceled }: LiveProps) {
               }}>Заменить</button>
             </div>
           </div>
+          {hasDemo(exercise.exerciseId) && <><button type="button" className="btn align-start" aria-expanded={motionExercise===exercise.id} onClick={()=>setMotionExercise(old=>old===exercise.id?null:exercise.id)}>{motionExercise===exercise.id?'Скрыть технику':'Показать технику'}</button>{motionExercise===exercise.id && <ExerciseMotion key={exercise.exerciseId} exerciseId={exercise.exerciseId}/>}</>}
           <div className="grid workout-form-grid">
             <label className="field">Автоотдых, с <input type="number" min={0} max={900} step={1} value={exercise.rest}
               onChange={(event) => modifyExercise(exercise.id, (item) => ({ ...item, rest: numericValue(event.target.value, 900) }))} /></label>

@@ -1,4 +1,6 @@
-# MAKAK FIT 2.0 · Ultimate
+# MAKAK FIT 2.1 · Exercise Animation
+
+[Exercise Animation: coverage and limitations](MOTION_2.1.md).
 
 Итоговый объём и контроль качества: [ULTIMATE_2.0.md](ULTIMATE_2.0.md).
 

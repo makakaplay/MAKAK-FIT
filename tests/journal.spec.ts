@@ -27,6 +27,15 @@ test('female profile, all themes, offline journals and planning', async ({ conte
 
   await expect.poll(() => page.evaluate(() => Boolean(navigator.serviceWorker.controller))).toBe(true);
   await context.setOffline(true);
+  await page.goto('./#library');
+  await page.getByLabel('Подборка').selectOption('animated');
+  await page.getByRole('button', {name:/^Жим штанги лёжа/}).click();
+  await expect(page.getByRole('heading', {name:'Демонстрация техники'})).toBeVisible();
+  await page.getByRole('button',{name:'Конечное',exact:true}).click();
+  await expect(page.getByLabel('Положение движения')).toHaveValue('100');
+  await page.getByRole('button',{name:'Исходное',exact:true}).click();
+  await expect(page.getByLabel('Положение движения')).toHaveValue('0');
+  await page.getByLabel('Скорость').selectOption('0.5');
   await page.goto('./#nutrition');
   await page.getByRole('button', { name: 'Добавить еду', exact: true }).click();
   await page.getByLabel('Поиск по продуктам, рецептам и штрихкодам').fill('яблоко');
