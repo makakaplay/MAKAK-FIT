@@ -8,6 +8,8 @@ import { builtInPrograms, Programs, workoutTemplate } from './Programs'
 import type { Program } from './Programs'
 import './workouts.css'
 import { PlateCalculator, MuscleSummary } from './ProPanels'
+import { useCoach } from './Coach'
+import { conservativeDraft } from './coach'
 
 interface WorkoutsProps {
   page: string
@@ -30,6 +32,7 @@ export function Workouts({ page, navigate }: WorkoutsProps) {
   const active = useCollection<WorkoutRow>('activeWorkout').find((item) => item.id === 'current')
   const programs = useCollection<Program>('programs').filter((program) => !program.archived)
   const catalog = useExercises()
+  const {assessment}=useCoach()
   const selectedWorkout = history.find((row) => row.id === detail)
 
   async function start(title: string, program?: Program, previous?: WorkoutRow) {
@@ -40,6 +43,11 @@ export function Workouts({ page, navigate }: WorkoutsProps) {
     setRecentRecords(0)
     const now = Date.now()
     try {
+      if(program?.coachDraft){
+        const refreshed=conservativeDraft(program,assessment,program.id)
+        if(!refreshed){setMessage('Черновик тренера недоступен при текущем самочувствии или неполных записях. Проверьте сон и самочувствие.');return}
+        program={...refreshed,title:program.title}
+      }
       const exercises = previous ? previous.data.exercises.map((exercise) => ({
         ...exercise, id: newId(), sets: exercise.sets.map((set) => newSet(set)),
       })) : (program?.exercises ?? []).flatMap((item) => {

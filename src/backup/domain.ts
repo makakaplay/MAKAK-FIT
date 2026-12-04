@@ -91,7 +91,7 @@ const checks: Record<string, z.ZodType> = {
   cycle: z.object({ flow: shortText, symptoms: text, note: text }),
   healthRecords: z.object({ end: instant, value: number, unit: shortText, origin: text.optional(), recordId: id, importedAt: instant }),
   reminders: z.object({ title: text, time: z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/), nativeId: z.number().int().nonnegative() }),
-  plannedWorkouts: z.object({ notes: text.optional(), programId: id.optional() }),
+  plannedWorkouts: z.object({ notes: text.optional(), programId: id.optional(), coachCycleId:id.optional() }),
 }
 
 export function validateArchiveDomains(data: Dataset) {

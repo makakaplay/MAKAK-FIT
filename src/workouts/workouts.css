@@ -194,3 +194,10 @@
 .live-finish-hero h2 { font-size:clamp(1.45rem,5vw,2.1rem); }
 .live-finish-hero progress { width:100%; accent-color:var(--accent); }
 @media(max-width:475px){.live-focus-dock .btn { flex:1 1 95px; font-size:.8rem; padding-inline:.35rem; } .live-focus-header .btn{font-size:.84rem;} .live-focus .workout-set .field input[type=number]{font-size:1.25rem;min-height:48px;}}
+
+/* Smart Coach 2.0 */
+.coach-cycle-grid { display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr));gap:.7rem; }
+.coach-cycle-dates { display:grid;grid-template-columns:repeat(auto-fit,minmax(88px,1fr));gap:.45rem; }
+.coach-cycle-dates > div { background:var(--surface);border:1px solid var(--line);border-radius:11px;padding:.55rem;display:grid;gap:.15rem; }
+.coach-cycle-dates small,.coach-cycle-dates span { color:var(--muted);font-size:.72rem; }
+.coach-cycle-dates strong { color:var(--accent);font-variant-numeric:tabular-nums;font-size:1.05rem; }

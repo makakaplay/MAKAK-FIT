@@ -7,6 +7,7 @@ import type { WorkoutRow } from './engine'
 import { builtInPrograms, type Program } from './Programs'
 import { coachAssessment, conservativeDraft, plateauObservations, weightReference } from './coach'
 import './workouts.css'
+import { CoachCycle } from './CoachCycle'
 
 export function useCoach() {
   const profile = useProfile()
@@ -46,7 +47,7 @@ export function Coach({ navigate }: { navigate: (page: string) => void }) {
     } catch { setMessage('Не удалось сохранить черновик.') } finally { setBusy(false) }
   }
   return <div className="page-content stack">
-    <header className="page-heading"><p className="eyebrow">INTELLIGENT COACH · ЛОКАЛЬНЫЙ АНАЛИЗ</p><h1>Тренер MAKAK</h1><p className="muted">Помощник анализирует ваши записи по прозрачным правилам. Он не ставит диагнозы и не заменяет тренера или врача.</p></header>
+    <header className="page-heading"><p className="eyebrow">SMART COACH 2.0 · ЛОКАЛЬНЫЙ АНАЛИЗ</p><h1>Тренер MAKAK</h1><p className="muted">Помощник анализирует ваши записи по прозрачным правилам. Он не ставит диагнозы и не заменяет тренера или врача.</p></header>
     <section className={'panel stack coach-status coach-' + assessment.level}>
       <h2>{assessment.label}</h2><p>{assessment.advice}</p>
       <p className="muted">Ночей с записями за неделю: {assessment.nights}/7 · Тренировок: {assessment.recent}</p>
@@ -69,6 +70,7 @@ export function Coach({ navigate }: { navigate: (page: string) => void }) {
       {message && <p role="status">{message}</p>}
       <button className="btn align-start" onClick={() => navigate('programs')}>Мои программы</button>
     </section>
+    <CoachCycle assessment={assessment} profile={profile} history={history} navigate={navigate}/>
     <section className="panel stack"><h2>Ориентиры по рабочему весу</h2><p className="muted">Только предыдущие записанные результаты при достаточных данных у взрослых. Не назначение веса.</p>
       {references.length ? references.map(ref => <div key={ref.id} className="row between"><strong>{ref.name}</strong><span>{ref.kg.toLocaleString('ru')} кг × {ref.reps}</span></div>) : <p className="muted">Нет подходящих ориентиров или требуется осторожность. Автоматического повышения веса нет.</p>}
     </section>

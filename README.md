@@ -1,4 +1,6 @@
-# MAKAK FIT 2.3 · LIVE Experience
+# MAKAK FIT 2.4 · Smart Coach 2.0
+
+[Smart Coach cycles: behavior and limitations](COACH_2.4.md).
 
 [LIVE Experience: behavior and limitations](LIVE_2.3.md).
 

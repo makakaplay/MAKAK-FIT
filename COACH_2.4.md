@@ -1,0 +1,8 @@
+# MAKAK FIT 2.4 — Smart Coach 2.0
+
+- Two, four or six week calendar drafts with alternating templates, selected weekdays, equipment and approximate time. Uses profile preferences as initial selections. No more than three selected weekdays, avoids occupied and adjacent dates. No automatic catch-up or progressive load increases.
+- Home, dumbbells with stable support, equipped gym templates. Alternatives by primary muscle, load mode, equipment and basic level; not clinically validated substitutes. All working weights and repetitions chosen manually.
+- Current coach assessment gates draft creation; missing data, pain and rest conditions block it. Conservative set counts for returning users and minors. Coach drafts are reassessed when launched from the programs UI and historical load is not prefilled. Regular workouts remain a manual log. Current-day check is advisory, not medical clearance.
+- Explicit user confirmation before saving templates and calendar events together. Existing plans are not deleted or overwritten. Cycle overview compares elapsed dates with any recorded completed session on those dates; it does not assert exact template adherence. Uses existing recommendations, programs and plannedWorkouts collections and unchanged archive schema.
+- Calendar collision check uses a fresh snapshot before a write; it is not a cross-tab atomic scheduling lock. Cycles can be adjusted through existing calendar/program tools; no automatic replanning or physiological progression prediction.
+- Added unit tests and offline browser checks. Physical-device testing, clinical review and CI results for this version must be verified. No LLM, server, or external medical service. Version 2.4.0 / Android code 15.

@@ -93,6 +93,7 @@ export function plateauObservations(history: WorkoutRow[]) {
 export function conservativeDraft(program: Program, assessment: ReturnType<typeof coachAssessment>, id: string): Program | undefined {
   if (assessment.missing.length || assessment.level === 'stop' || assessment.level === 'rest' || assessment.level === 'unknown') return undefined
   const reduce = assessment.level === 'cautious' || assessment.returning || !assessment.adult
+  if(!program.exercises.length)return undefined
   return { ...program, id, archived: false, coachDraft: true, title: ('Черновик · ' + program.title).slice(0,100),
     description: 'Черновик для обсуждения с тренером. Вес выбирается вручную; не является назначением нагрузки.',
     exercises: program.exercises.map(item => ({ ...item, kg: undefined, sets: reduce ? Math.max(1, Math.min(2, Math.ceil(item.sets / 2))) : item.sets })) }
