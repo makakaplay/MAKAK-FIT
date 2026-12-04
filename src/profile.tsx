@@ -1,6 +1,7 @@
 import { lazy, useEffect, useState } from 'react';
 import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Bell, Check, ChevronRight, Download, Fingerprint, FolderArchive, MonitorSmartphone, Shield, UserRound } from 'lucide-react';
 import { setScheduledRemindersEnabled } from './reminders';
+import { customPalette } from './design';
 import { deleteAllRecords, putRecord, today, useCollection, writeRecords, type Row } from './store';
 
 const Backup = lazy(() => import('./backup/Backup').then(module => ({ default: module.Backup })));
@@ -25,6 +26,7 @@ export type Profile = Row & {
 export type Settings = Row & {
   theme: Theme; autoTheme?: boolean; customAccent?: string; glow?: number; animation?: boolean;
   dashboard?: string[]; hidden?: string[]; reminders?: boolean;
+  compactLive?: boolean; haptics?: boolean; quickActions?: boolean;
 };
 export const defaultSettings: Settings = { id: 'local', theme: 'Neon', animation: true, glow: 65 };
 const weekdays = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'];
@@ -44,12 +46,16 @@ export function useTheme(settings: Settings) {
       const current = settings.autoTheme && media.matches ? 'Arctic' : settings.theme;
       document.documentElement.dataset.theme = current;
       document.documentElement.dataset.motion = settings.animation === false ? 'off' : 'on';
-      if (current === 'Custom' && /^#[\da-f]{6}$/i.test(settings.customAccent ?? '')) {
-        document.documentElement.style.setProperty('--accent', settings.customAccent!);
+      if (current === 'Custom') {
+        const palette = customPalette(settings.customAccent ?? '#C4B5FD');
+        document.documentElement.style.setProperty('--accent', palette.accent);
+        document.documentElement.style.setProperty('--on-accent', palette.foreground);
       } else {
         document.documentElement.style.removeProperty('--accent');
+        document.documentElement.style.removeProperty('--on-accent');
       }
-      document.documentElement.style.setProperty('--glow-level', String((settings.glow ?? 65) / 100));
+      const glow = Number.isFinite(settings.glow) ? Math.min(100, Math.max(0, settings.glow!)) : 65;
+      document.documentElement.style.setProperty('--glow-level', String(glow / 100));
       document.querySelector('meta[name="theme-color"]')?.setAttribute('content', colors[current]?.[0] ?? colors.Neon[0]);
     };
     apply();
@@ -109,13 +115,16 @@ function FormatPreferences({ profile, set }: { profile: Profile; set: UpdateProf
 export function ThemeOptions({ settings, change, extended = false }: { settings: Settings; change: (patch: Partial<Settings>) => void; extended?: boolean }) {
   return <div className="stack">
     <div className="theme-grid">{themes.map(theme => <button key={theme} type="button" className={'theme-option' + (settings.theme === theme ? ' selected' : '')} aria-pressed={settings.theme === theme} onClick={() => change({ theme, autoTheme: false })}>
-      <span className="theme-swatch" style={{ background: colors[theme][0] }}><i style={{ background: colors[theme][1] }}/><i style={{ background: colors[theme][2] }}/></span><span>{theme}</span>
+      <span className="theme-swatch" style={{ background: colors[theme][0] }}><i style={{ background: theme === 'Custom' ? customPalette(settings.customAccent ?? colors.Custom[1]).accent : colors[theme][1] }}/><i style={{ background: colors[theme][2] }}/>{settings.theme === theme && <span className="theme-tick"><Check size={14}/></span>}</span><span>{theme}</span>
     </button>)}</div>
     {extended && <div className="form-grid">
       <label className="check"><input type="checkbox" checked={!!settings.autoTheme} onChange={e => change({ autoTheme: e.target.checked })}/> Светлая тема по настройке системы</label>
       <label className="check"><input type="checkbox" checked={settings.animation !== false} onChange={e => change({ animation: e.target.checked })}/> Анимации</label>
       <label className="field">Интенсивность свечения<input type="range" min="0" max="100" value={settings.glow ?? 65} onChange={e => change({ glow: e.target.valueAsNumber })}/></label>
-      <label className="field">Пользовательский акцент<input aria-label="Пользовательский акцент" type="color" value={settings.customAccent ?? '#C4B5FD'} onChange={e => change({ customAccent: e.target.value, theme: 'Custom', autoTheme: false })}/></label>
+      <label className="field">Пользовательский акцент<input aria-label="Пользовательский акцент" type="color" value={settings.customAccent ?? '#C4B5FD'} onChange={e => change({ customAccent: e.target.value, theme: 'Custom', autoTheme: false })}/><span className="muted">Слишком тёмный акцент автоматически осветляется для читаемости.</span></label>
+      <label className="check"><input type="checkbox" checked={settings.quickActions !== false} onChange={e => change({ quickActions: e.target.checked })}/> Быстрые действия на главной</label>
+      <label className="check"><input type="checkbox" checked={!!settings.compactLive} onChange={e => change({ compactLive: e.target.checked })}/> Компактный LIVE-интерфейс</label>
+      <label className="check"><input type="checkbox" checked={!!settings.haptics} onChange={e => change({ haptics: e.target.checked })}/> Вибрация при отметке подхода <span className="muted">(если поддерживается устройством)</span></label>
     </div>}
   </div>;
 }

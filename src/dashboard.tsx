@@ -58,6 +58,7 @@ function dailySteps(rows: HealthRecord[], date: string) {
 
 export function Dashboard({ profile, settings, navigate, active }: { profile: Profile; settings: Settings; navigate: (page: string) => void; active: boolean }) {
   const [customize, setCustomize] = useState(false);
+  const [customizeError, setCustomizeError] = useState('');
   const nutrition = useCollection<Nutrient>('nutrition');
   const nutritionSettings = useCollection<JournalSettings>('journalSettings')[0];
   const water = useCollection<Water>('water');
@@ -107,7 +108,13 @@ export function Dashboard({ profile, settings, navigate, active }: { profile: Pr
     hint = 'Последняя тренировка: «' + lastWorkout.data.title + '». Сравните её с другими тренировками в статистике, когда накопятся записи.';
   }
 
-  return <div className="dashboard stack page-content">
+  const actions = [
+    { icon: Droplets, label: 'Вода', page: 'water', tone: 'blue' },
+    { icon: Utensils, label: 'Питание', page: 'nutrition', tone: 'peach' },
+    { icon: Moon, label: 'Сон', page: 'sleep', tone: 'indigo' },
+    { icon: Activity, label: 'Самочувствие', page: 'wellbeing', tone: 'green' },
+  ];
+  return <div className={'dashboard stack page-content persona-' + profile.interface}>
     <div className="page-heading dash-heading">
       <div><p className="eyebrow"><Calendar size={14}/> <DayLabel/></p><h1>Привет, {profile.name}.</h1></div>
       <button className="avatar-link" onClick={() => navigate('profile')} aria-label="Открыть профиль"><img alt="" src={art(profile.avatar ?? profile.interface)}/></button>
@@ -115,23 +122,26 @@ export function Dashboard({ profile, settings, navigate, active }: { profile: Pr
     <div className="hero-dashboard">
       <div className="hero-copy"><span className="eyebrow"><span className="signal"/> ТРЕНИРОВОЧНЫЙ ЗАЛ</span>
         <h2>{active ? 'Тренировка в процессе' : 'Время потренироваться'}</h2>
-        <p>{active ? 'Подходы и таймер сохранены.' : 'Запишите подходы, вес и повторения в LIVE-режиме.'}</p>
+        <p>{active ? 'Продолжите с текущего подхода.' : 'Запишите подходы, вес и повторения в LIVE-режиме.'}</p>
         <button className="btn primary" onClick={() => navigate(active ? 'live' : 'workouts')}><Dumbbell size={19}/>{active ? 'Вернуться в LIVE' : 'Начать тренировку'}<ArrowRight size={17}/></button>
       </div>
-      <div className="hero-right" aria-hidden="true"><div className="orb"/><img src={art(profile.interface)} alt=""/></div>
+      <div className="hero-right" aria-hidden="true"><div className="hero-grid-pattern"/><div className="orb"/><img src={art(profile.interface)} alt=""/><span className="hero-edition">MAKAK / 01</span></div>
     </div>
+    {settings.quickActions !== false && <section className="quick-actions" aria-label="Быстрые действия">{actions.map(action => <button type="button" className="quick-action" key={action.page} onClick={() => navigate(action.page)}><span className={'metric-icon ' + action.tone}><action.icon size={19}/></span><span>{action.label}</span></button>)}</section>}
     <div className="row between section-heading"><h2>Сегодня</h2><button className="btn subtle" aria-expanded={customize} onClick={() => setCustomize(!customize)}><Settings2 size={17}/> Карточки</button></div>
-    {customize && <DashboardOrder keys={keys} hidden={hidden} names={names} onChange={patch => void putRecord('settings', { ...settings, ...patch }).catch(() => undefined)}/>}
+    {customize && <DashboardOrder keys={keys} hidden={hidden} names={names} onChange={patch => { setCustomizeError(''); void putRecord('settings', { ...settings, ...patch }).catch(() => setCustomizeError('Не удалось сохранить расположение карточек.')); }}/>}
+    {customizeError && <p className="error" role="alert">{customizeError}</p>}
     <div className="metric-grid">
       {keys.filter(key => !hidden.includes(key)).map(key => {
         const item = cards[key];
-        return <button className="panel metric" key={key} onClick={() => navigate(item.page)}><div className="row between"><span className={'metric-icon ' + item.tone}><item.icon size={19}/></span><ChevronRight size={17} className="muted"/></div><span className="metric-label">{names[key]}</span><strong>{item.value}</strong><span className="metric-foot">{item.foot}</span></button>;
+        return <button className="panel metric" data-metric={key} key={key} onClick={() => navigate(item.page)}><div className="row between"><span className={'metric-icon ' + item.tone}><item.icon size={19}/></span><ChevronRight size={17} className="muted"/></div><span className="metric-label">{names[key]}</span><strong>{item.value}</strong><span className="metric-foot">{item.foot}</span></button>;
       })}
     </div>
     <div className="insights-grid">
       <section className="panel stack">
         <div className="row between"><h2><BarChart3 size={19}/> Тренировки за неделю</h2><button className="icon-btn" onClick={() => navigate('progress')} aria-label="Открыть статистику"><ChevronRight size={20}/></button></div>
-        <div className="week-chart" aria-label="Количество тренировок за последние семь дней">{week.map(item => <button key={item.key} type="button" aria-label={dateLabel(item.key) + ', тренировок: ' + item.amount} title={dateLabel(item.key) + ': ' + item.amount} onClick={() => navigate('calendar?date=' + encodeURIComponent(item.key))}><span style={{ height: Math.max(6, item.amount / maxAmount * 100) + '%' }} className={item.amount ? 'has-activity' : ''}/><small>{item.label}</small></button>)}</div>
+        <div className="week-summary"><strong>{totalWeek}</strong><span>тренировок<br/>за 7 дней</span></div>
+        <div className="week-chart" aria-label="Количество тренировок за последние семь дней">{week.map(item => <button key={item.key} type="button" aria-current={item.key === date ? 'date' : undefined} aria-label={dateLabel(item.key) + ', тренировок: ' + item.amount} title={dateLabel(item.key) + ': ' + item.amount} onClick={() => navigate('calendar?date=' + encodeURIComponent(item.key))}><span className="week-bar-track"><span style={{ height: Math.max(5, item.amount / maxAmount * 100) + '%' }} className={item.amount ? 'has-activity' : 'no-activity'}/></span><small>{item.label}</small></button>)}</div>
         <p className="muted">{totalWeek ? 'Завершено за неделю: ' + totalWeek : 'За последние 7 дней нет завершённых тренировок.'}</p>
       </section>
       <div className="stack">

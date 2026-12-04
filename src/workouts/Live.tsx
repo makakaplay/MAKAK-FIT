@@ -6,6 +6,7 @@ import type { Exercise } from './catalog'
 import { activeSeconds, computeRecords, duration, newSet, restSeconds, sessionTotals } from './engine'
 import type { RestTimer, SetKind, Workout, WorkoutExercise, WorkoutRow, WorkoutSet } from './engine'
 import { Library } from './Library'
+import { useSettings } from '../profile'
 
 interface LiveProps {
   entry: WorkoutRow
@@ -80,6 +81,7 @@ export function Live({ entry, history, saved, canceled }: LiveProps) {
   const [now, setNow] = useState(Date.now)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const designSettings = useSettings()
   const [saveStatus, setSaveStatus] = useState<'saving' | 'saved' | 'failed'>(pending?.failed ? 'failed' : pending ? 'saving' : 'saved')
   const recent = history.filter((entry) => Date.now() - (entry.data.endedAt ?? entry.data.startedAt) < 48 * 3600000)
   const heavy = recent.filter((entry) => entry.data.exercises.some((exercise) => exercise.sets.some((set) =>
@@ -190,6 +192,7 @@ export function Live({ entry, history, saved, canceled }: LiveProps) {
     }
     const stamp = Date.now()
     prepareSound()
+    if (set.doneAt === undefined && designSettings.haptics) navigator.vibrate?.(25)
     commit((data) => {
       const position = exercise.sets.findIndex((entry) => entry.id === set.id)
       const group = exercise.superset?.trim()
@@ -281,7 +284,7 @@ export function Live({ entry, history, saved, canceled }: LiveProps) {
   }} />
 
   return (
-    <section className="stack workout-live">
+    <section className={'stack workout-live' + (designSettings.compactLive ? ' live-compact' : '')}>
       <div className="panel stack workout-live-banner">
         <div className="row workout-heading">
           <div><h1 className="eyebrow"><span className="workout-live-dot" /> LIVE-ТРЕНИРОВКА</h1>
@@ -295,7 +298,7 @@ export function Live({ entry, history, saved, canceled }: LiveProps) {
           <div><strong>{summary.volume.toLocaleString('ru')} кг</strong><span>Тоннаж</span></div>
           <div><strong>{summary.reps}</strong><span>Повторения</span></div>
         </div>
-        <p className="muted" role="status">{saveStatus === 'saved' ? 'Черновик сохранён на устройстве' : saveStatus === 'saving' ? 'Сохранение…' : 'Черновик НЕ сохранён. Не закрывайте приложение; нажмите «Сохранить сейчас».'}</p>
+        <p className={'live-save-state ' + saveStatus} role="status"><span aria-hidden="true"/>{saveStatus === 'saved' ? 'Черновик сохранён на устройстве' : saveStatus === 'saving' ? 'Сохранение…' : 'Черновик НЕ сохранён. Не закрывайте приложение; нажмите «Сохранить сейчас».'}</p>
         <progress value={summary.completed} max={summary.planned || 1} aria-label="Прогресс подходов" />
         <div className="row workout-actions">
           <button className="btn" disabled={busy} onClick={() => commit((data) => {
@@ -309,6 +312,7 @@ export function Live({ entry, history, saved, canceled }: LiveProps) {
             if (previous) commit(() => previous)
           }}>Отменить последнее действие</button>
           <button className="btn" disabled={busy} onClick={() => commit((data) => data)}>Сохранить сейчас</button>
+          <button type="button" className="btn" aria-pressed={!!designSettings.compactLive} onClick={() => void putRecord('settings', { ...designSettings, compactLive: !designSettings.compactLive }).catch(() => setError('Не удалось сохранить вид тренировки.'))}>{designSettings.compactLive ? 'Обычный вид' : 'Компактный вид'}</button>
         </div>
       </div>
       <div className="panel stack">
@@ -316,6 +320,7 @@ export function Live({ entry, history, saved, canceled }: LiveProps) {
           <div><h2>Отдых</h2><p className="muted">{activeRestEnd && left === 0 ? 'Интервал завершён' : workout.rest?.remaining ? 'На паузе' : 'Между подходами'}</p></div>
           <div className="workout-rest-readout" aria-label="Осталось времени отдыха">{duration(left)}</div>
         </div>
+        {workout.rest && <div className="rest-track" aria-hidden="true"><span style={{ width: Math.min(100, Math.max(0, left / Math.max(1, workout.rest.total) * 100)) + '%' }}/></div>}
         <div className="row workout-actions">
           {[30, 60, 90, 120].map((seconds) => <button className="btn" key={seconds} onClick={() => beginRest(seconds)}>{seconds} с</button>)}
           <button className="btn" disabled={!left} onClick={() => {

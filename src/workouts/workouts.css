@@ -102,3 +102,33 @@
 @media (prefers-reduced-motion: reduce) {
   .workout-record-toast { animation: none; }
 }
+
+
+/* 1.2: LIVE stays legible at arm's length; compact mode only changes spacing. */
+.workout-live .workout-metric-grid > div { background: var(--surface); padding: .75rem; border: 1px solid var(--line); border-radius: 13px; }
+.workout-live-banner { border-color: color-mix(in srgb,var(--accent) 27%,var(--line)); }
+.live-save-state { display: flex; align-items: center; gap: .45rem; color: var(--muted); font-size: .81rem; }
+.live-save-state > span { width: 7px; height: 7px; border-radius: 50%; background: var(--muted); flex: none; }
+.live-save-state.saved > span { background: var(--green); }
+.live-save-state.failed { color: var(--danger); }
+.live-save-state.failed > span { background: var(--danger); }
+.live-save-state.saving > span { background: var(--warning); }
+.rest-track { height: 6px; background: var(--surface); border-radius: 99px; overflow: hidden; }
+.rest-track span { display: block; height: 100%; border-radius: inherit; background: var(--cyan); transition: width .25s linear; }
+.workout-fieldset { background: var(--surface); border-radius: 15px; }
+.workout-set-done { background: color-mix(in srgb,var(--green) 5%,var(--surface)); }
+.workout-set .field input[type=number] { font-size: 1.16rem; font-weight: 780; font-variant-numeric: tabular-nums; }
+.workout-complete { min-height: 48px; }
+.workout-live.live-compact { gap: .65rem; }
+.live-compact .panel { padding: .8rem; gap: .6rem; }
+.live-compact .workout-fieldset { padding: .55rem; gap: .45rem; }
+.live-compact .workout-form-grid { gap: .45rem; }
+.live-compact .workout-metric-grid > div { padding: .45rem; }
+.live-compact .workout-actions { gap: .35rem; }
+.live-compact .workout-actions .btn { padding-inline: .55rem; }
+@media(max-width:475px) {
+  .workout-live .workout-metric-grid > div { padding: .5rem; }
+  .workout-live .workout-metric-grid strong { font-size: clamp(.95rem,4.4vw,1.25rem); }
+  .workout-live .workout-metric-grid span { font-size: .72rem; }
+  .workout-set .workout-complete { grid-column: 1 / -1; width: 100%; }
+}

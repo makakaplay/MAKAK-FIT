@@ -1,4 +1,6 @@
-# MAKAK FIT 1.1 · Stability Update
+# MAKAK FIT 1.2 · Premium Design
+
+Визуальные изменения и ограничения: [DESIGN_1.2.md](DESIGN_1.2.md).
 
 Изменения 1.1 и сценарии проверки: [STABILITY_1.1.md](STABILITY_1.1.md).
 

@@ -117,7 +117,7 @@ function App() {
       <main id="app-content" tabIndex={-1} className="app-content">
         {error && <div className="panel row between" role="alert">{error}<button className="btn" onClick={() => void retryStore()}>Повторить</button></div>}
         {applyUpdate && <div className="panel row between"><span>Доступно обновление MAKAK FIT</span><button className="btn" disabled={!!live} onClick={applyUpdate}>Обновить</button></div>}
-        <Suspense fallback={<Loading/>}>
+        <div className="route-surface" key={workoutPages.has(page) ? 'workouts' : journalPages.has(page) ? 'journals' : page}><Suspense fallback={<Loading/>}>
           {page === 'home' ? <Dashboard profile={profile} settings={settings} navigate={navigate} active={!!live}/>
             : workoutPages.has(page) ? <Workouts page={page} navigate={navigate}/>
             : journalPages.has(page) ? <Journals key={date ?? page} page={page} navigate={navigate} date={date}/>
@@ -126,7 +126,7 @@ function App() {
             : page === 'reminders' ? <Reminders enabled={!!settings.reminders} />
             : page === 'profile' || page === 'settings' ? <ProfilePage key={page + profile.id} page={page} profile={profile} settings={settings} navigate={navigate}/>
             : <section className="panel stack"><h1><CircleHelp size={24}/> Раздел не найден</h1><button className="btn align-start" onClick={() => navigate('home')}>На главную</button></section>}
-        </Suspense>
+        </Suspense></div>
       </main>
     </div>
     {live && page !== 'live' && <button className="live-return" onClick={() => navigate('live')}><span className="signal"/><strong>LIVE</strong><span>{live.data.title}</span><ChevronRight size={18}/></button>}
