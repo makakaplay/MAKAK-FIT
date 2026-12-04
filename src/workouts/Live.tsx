@@ -1,0 +1,388 @@
+import { useEffect, useRef, useState } from 'react'
+import { deleteRecord, newId, putRecord, today, useCollection, writeRecords } from '../store'
+import { recoveryAssessment } from '../journals/model'
+import type { SleepEntry, WellbeingEntry } from '../journals/model'
+import type { Exercise } from './catalog'
+import { activeSeconds, computeRecords, duration, newSet, restSeconds, sessionTotals } from './engine'
+import type { RestTimer, SetKind, Workout, WorkoutExercise, WorkoutRow, WorkoutSet } from './engine'
+import { Library } from './Library'
+
+interface LiveProps {
+  entry: WorkoutRow
+  history: WorkoutRow[]
+  saved: (id: string, records: number) => void
+  canceled: () => void
+}
+
+type Numeric = 'kg' | 'reps' | 'seconds' | 'distance' | 'rir' | 'rpe'
+let pendingWorkout: { stamp: number; data: Workout; done: Promise<void> } | undefined
+const limits: Record<Numeric, [number, number, number]> = {
+  kg: [0, 2000, 0.01], reps: [0, 999, 1], seconds: [0, 86400, 1], distance: [0, 1000, 0.001],
+  rir: [0, 20, 1], rpe: [1, 10, 0.5],
+}
+
+function SetNumber({ label, field, set, change }: {
+  label: string
+  field: Numeric
+  set: WorkoutSet
+  change: (values: Partial<WorkoutSet>) => void
+}) {
+  const [min, max, step] = limits[field]
+  return <label className="field">{label}
+    <input type="number" inputMode={step < 1 ? 'decimal' : 'numeric'} value={set[field] ?? ''}
+      min={min} max={max} step={step} onChange={(event) => {
+        if (!event.target.value) { change({ [field]: undefined }); return }
+        const value = event.target.valueAsNumber
+        if (Number.isFinite(value) && value >= 0 && value <= max) change({ [field]: value })
+      }} />
+  </label>
+}
+
+export function makeExercise(exercise: Exercise, history: WorkoutRow[], count = 1, target?: { kg?: number; reps?: number; rest?: number }): WorkoutExercise {
+  const previous = [...history].sort((a, b) => b.data.startedAt - a.data.startedAt)
+    .flatMap((record) => record.data.exercises.filter((entry) => entry.exerciseId === exercise.id)
+      .flatMap((entry) => [...entry.sets].reverse().filter((set) => set.doneAt !== undefined && set.kind === 'work')))[0]
+  return {
+    id: newId(), exerciseId: exercise.id, name: exercise.name, muscle: exercise.muscle, mode: exercise.mode,
+    rest: target?.rest ?? 90,
+    sets: Array.from({ length: count }, () => newSet({ kg: target?.kg ?? previous?.kg, reps: target?.reps ?? previous?.reps })),
+  }
+}
+
+function canComplete(exercise: WorkoutExercise, set: WorkoutSet): boolean {
+  const field = (name: Numeric) => {
+    const value = set[name]
+    const [min, max, step] = limits[name]
+    return value !== undefined && Number.isFinite(value) && value >= min && value <= max
+      && (step !== 1 || Number.isInteger(value))
+  }
+  const extrasValid = (set.rir === undefined || field('rir')) && (set.rpe === undefined || field('rpe'))
+  if (!extrasValid) return false
+  if (exercise.mode === 'time') return field('seconds') && (set.seconds ?? 0) > 0
+  if (exercise.mode === 'distance') return (field('seconds') && (set.seconds ?? 0) > 0) || (field('distance') && (set.distance ?? 0) > 0)
+  return field('reps') && (set.reps ?? 0) > 0 && (exercise.mode !== 'weight' || field('kg'))
+}
+
+function numericValue(raw: string, maximum: number) {
+  return Math.min(maximum, Math.max(0, Math.floor(Number(raw) || 0)))
+}
+
+export function Live({ entry, history, saved, canceled }: LiveProps) {
+  const pending = pendingWorkout?.stamp === entry.data.startedAt ? pendingWorkout : undefined
+  const [workout, setWorkout] = useState(pending?.data ?? entry.data)
+  const latest = useRef(pending?.data ?? entry.data)
+  const undo = useRef<Workout[]>([])
+  const finalizing = useRef(false)
+  const audio = useRef<AudioContext | null>(null)
+  const signaled = useRef<number | undefined>(undefined)
+  const [picker, setPicker] = useState<string | false>(false)
+  const [now, setNow] = useState(Date.now)
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const recent = history.filter((entry) => Date.now() - (entry.data.endedAt ?? entry.data.startedAt) < 48 * 3600000)
+  const heavy = recent.filter((entry) => entry.data.exercises.some((exercise) => exercise.sets.some((set) =>
+    set.doneAt !== undefined && set.kind !== 'warmup' && (set.rpe ?? 0) >= 8))).length
+  const checkin = useCollection<WellbeingEntry>('wellbeing').filter((row) => row.date === today()).at(-1)
+  const sleeps = useCollection<SleepEntry>('sleep')
+  const recovery = recoveryAssessment(checkin ?? null, sleeps, recent.length, heavy)
+  const manual = useCollection<import('./engine').PersonalRecord>('manualRecords')
+  const preferences = useCollection<{id: string; sound?: boolean; vibrate?: boolean}>('workoutPreferences').find((row) => row.id === 'rest')
+  const left = restSeconds(workout.rest, now)
+  const summary = sessionTotals(workout)
+  const activeRestEnd = workout.rest?.endsAt
+
+  useEffect(() => {
+    const interval = window.setInterval(() => setNow(Date.now()), 250)
+    return () => { window.clearInterval(interval); if (audio.current) void audio.current.close().catch(() => undefined) }
+  }, [])
+
+  useEffect(() => {
+    if (left !== 0 || !activeRestEnd || signaled.current === activeRestEnd || Date.now() - activeRestEnd > 2000) return
+    signaled.current = activeRestEnd
+    if (preferences?.sound && audio.current?.state === 'running') {
+      const context = audio.current
+      const tone = context.createOscillator()
+      const gain = context.createGain()
+      tone.frequency.value = 620
+      gain.gain.value = 0.1
+      tone.connect(gain).connect(context.destination)
+      tone.start()
+      tone.stop(context.currentTime + 0.25)
+    }
+    if (preferences?.vibrate) navigator.vibrate?.([100, 50, 100])
+  }, [left, activeRestEnd, preferences?.sound, preferences?.vibrate])
+
+  function prepareSound() {
+    if (!preferences?.sound || !window.AudioContext) return
+    audio.current ??= new AudioContext()
+    void audio.current.resume().catch(() => undefined)
+  }
+
+  function commit(change: (data: Workout) => Workout, remember = false) {
+    if (finalizing.current) return
+    const before = latest.current
+    const next = change(before)
+    if (remember) undo.current = [...undo.current.slice(-9), before]
+    latest.current = next
+    setWorkout(next)
+    setNow(Date.now())
+    setError('')
+    const queued = pendingWorkout?.stamp === entry.data.startedAt ? pendingWorkout.done : Promise.resolve()
+    const current = { stamp: entry.data.startedAt, data: next, done: queued.then(() => putRecord('activeWorkout', { ...entry, data: next })).catch(() => {
+      setError('Не удалось записать последнее изменение. Проверьте свободное место и повторите сохранение.')
+    }) }
+    pendingWorkout = current
+    void current.done.then(() => { if (pendingWorkout === current) pendingWorkout = undefined })
+  }
+
+  function modifyExercise(id: string, update: (exercise: WorkoutExercise) => WorkoutExercise, remember = false) {
+    commit((data) => ({ ...data, exercises: data.exercises.map((exercise) => exercise.id === id ? update(exercise) : exercise) }), remember)
+  }
+
+  function setValues(exerciseId: string, setId: string, values: Partial<WorkoutSet>) {
+    modifyExercise(exerciseId, (exercise) => ({
+      ...exercise, sets: exercise.sets.map((set) => set.id === setId ? { ...set, ...values } : set),
+    }))
+  }
+
+  function toggleSet(exercise: WorkoutExercise, set: WorkoutSet) {
+    if (!set.doneAt && !canComplete(exercise, set)) {
+      setError('Заполните допустимый вес и число повторений либо продолжительность и дистанцию для этого упражнения.')
+      return
+    }
+    const stamp = Date.now()
+    prepareSound()
+    commit((data) => {
+      const position = exercise.sets.findIndex((entry) => entry.id === set.id)
+      const group = exercise.superset?.trim()
+      const remainingInGroup = group && data.exercises.some((item) => item.id !== exercise.id
+        && item.superset?.trim() === group && item.sets[position] && item.sets[position].doneAt === undefined)
+      return {
+        ...data,
+        rest: set.doneAt === undefined && exercise.rest > 0 && !remainingInGroup
+          ? { total: exercise.rest, endsAt: stamp + exercise.rest * 1000 } : data.rest,
+        exercises: data.exercises.map((item) => item.id === exercise.id ? ({
+          ...item, sets: item.sets.map((row) => row.id === set.id ? { ...row, doneAt: row.doneAt === undefined ? stamp : undefined } : row),
+        }) : item),
+      }
+    }, true)
+  }
+
+  function moveExercise(index: number, offset: number) {
+    commit((data) => {
+      const exercises = [...data.exercises]
+      const [item] = exercises.splice(index, 1)
+      exercises.splice(index + offset, 0, item)
+      return { ...data, exercises }
+    }, true)
+  }
+
+  function changeRest(rest: RestTimer | undefined) {
+    commit((data) => ({ ...data, rest }))
+  }
+
+  function beginRest(seconds: number) {
+    prepareSound()
+    changeRest({ total: seconds, endsAt: Date.now() + seconds * 1000 })
+  }
+
+  async function finish() {
+    if (finalizing.current) return
+    const data = latest.current
+    if (!data.exercises.some((exercise) => exercise.sets.some((set) => set.doneAt !== undefined))) {
+      setError('Отметьте хотя бы один выполненный подход.')
+      return
+    }
+    if (data.exercises.some((exercise) => exercise.sets.some((set) => set.doneAt !== undefined && !canComplete(exercise, set)))) {
+      setError('Проверьте значения в завершённых подходах.')
+      return
+    }
+    if (summary.planned > summary.completed && !window.confirm('Завершить тренировку и оставить невыполненные подходы в истории?')) return
+    finalizing.current = true
+    setBusy(true)
+    try {
+      await pendingWorkout?.done
+      const now = Date.now()
+      const completed: WorkoutRow = {
+        id: newId(), date: entry.date,
+        data: { ...data, title: data.title.trim() || 'Тренировка', endedAt: now, rest: undefined, pausedAt: undefined, pausedMs: data.pausedMs + (data.pausedAt ? now - data.pausedAt : 0) },
+      }
+      await writeRecords([{ collection: 'workouts', row: completed }], [{ collection: 'activeWorkout', id: entry.id }])
+      const records = computeRecords([...history, completed], manual).filter((record) => record.workoutId === completed.id).length
+      saved(completed.id, records)
+    } catch {
+      setError('Не удалось завершить тренировку. Попробуйте ещё раз.')
+      finalizing.current = false
+      setBusy(false)
+    }
+  }
+
+  async function cancel() {
+    if (finalizing.current) return
+    if (!window.confirm('Отменить активную тренировку и удалить её черновик?')) return
+    finalizing.current = true
+    setBusy(true)
+    try {
+      await pendingWorkout?.done
+      await deleteRecord('activeWorkout', entry.id)
+      canceled()
+    } catch {
+      setError('Не удалось удалить черновик.')
+      finalizing.current = false
+      setBusy(false)
+    }
+  }
+
+  if (picker !== false) return <Library close={() => setPicker(false)} choose={(exercise) => {
+    const next = makeExercise(exercise, history)
+    if (picker === 'add') commit((data) => ({ ...data, exercises: [...data.exercises, next] }), true)
+    else modifyExercise(picker, (previous) => ({ ...next, id: previous.id, superset: previous.superset }), true)
+    setPicker(false)
+  }} />
+
+  return (
+    <section className="stack workout-live">
+      <div className="panel stack workout-live-banner">
+        <div className="row workout-heading">
+          <div><h1 className="eyebrow"><span className="workout-live-dot" /> LIVE-ТРЕНИРОВКА</h1>
+            <label className="field workout-title-field">Название <input maxLength={100} value={workout.title}
+              onChange={(event) => commit((data) => ({ ...data, title: event.target.value }))} /></label>
+          </div>
+          <div className="workout-clock" aria-label="Продолжительность тренировки">{duration(activeSeconds(workout, now))}</div>
+        </div>
+        <div className="workout-metric-grid">
+          <div><strong>{summary.completed} / {summary.planned}</strong><span>Подходы</span></div>
+          <div><strong>{summary.volume.toLocaleString('ru')} кг</strong><span>Тоннаж</span></div>
+          <div><strong>{summary.reps}</strong><span>Повторения</span></div>
+        </div>
+        <progress value={summary.completed} max={summary.planned || 1} aria-label="Прогресс подходов" />
+        <div className="row workout-actions">
+          <button className="btn" disabled={busy} onClick={() => commit((data) => {
+            const timestamp = Date.now()
+            return data.pausedAt
+              ? { ...data, pausedAt: undefined, pausedMs: data.pausedMs + timestamp - data.pausedAt }
+              : { ...data, pausedAt: timestamp }
+          })}>{workout.pausedAt ? 'Продолжить' : 'Пауза'}</button>
+          <button className="btn" disabled={busy || !undo.current.length} onClick={() => {
+            const previous = undo.current.pop()
+            if (previous) commit(() => previous)
+          }}>Отменить последнее действие</button>
+          <button className="btn" disabled={busy} onClick={() => commit((data) => data)}>Сохранить сейчас</button>
+        </div>
+      </div>
+      <div className="panel stack">
+        <div className="row workout-heading">
+          <div><h2>Отдых</h2><p className="muted">{activeRestEnd && left === 0 ? 'Интервал завершён' : workout.rest?.remaining ? 'На паузе' : 'Между подходами'}</p></div>
+          <div className="workout-rest-readout" aria-label="Осталось времени отдыха">{duration(left)}</div>
+        </div>
+        <div className="row workout-actions">
+          {[30, 60, 90, 120].map((seconds) => <button className="btn" key={seconds} onClick={() => beginRest(seconds)}>{seconds} с</button>)}
+          <button className="btn" disabled={!left} onClick={() => {
+            if (workout.rest?.endsAt) changeRest({ total: workout.rest.total, remaining: restSeconds(workout.rest, Date.now()) })
+            else if (workout.rest) { prepareSound(); changeRest({ total: workout.rest.total, endsAt: Date.now() + left * 1000 }) }
+          }}>{workout.rest?.remaining ? 'Продолжить отдых' : 'Пауза отдыха'}</button>
+          <button className="btn" onClick={() => changeRest(undefined)} disabled={!workout.rest}>Сбросить</button>
+        </div>
+        <div className="row workout-actions">
+          <label className="row"><input type="checkbox" checked={Boolean(preferences?.sound)} onChange={(event) => {
+            if (event.target.checked && window.AudioContext) {
+              audio.current ??= new AudioContext()
+              void audio.current.resume().catch(() => undefined)
+            }
+            void putRecord('workoutPreferences', { ...preferences, id: 'rest', sound: event.target.checked }).catch(() => setError('Не удалось сохранить настройки звука.'))
+          }} />Звук</label>
+          <label className="row"><input type="checkbox" checked={Boolean(preferences?.vibrate)} onChange={(event) =>
+            void putRecord('workoutPreferences', { ...preferences, id: 'rest', vibrate: event.target.checked }).catch(() => setError('Не удалось сохранить настройки вибрации.'))} />Вибрация</label>
+        </div>
+      </div>
+      <details className="panel workout-live-advice">
+        <summary>{recovery.label}</summary>
+        <p>{recovery.advice}</p>
+        {recovery.factors.length > 0 && <ul>{recovery.factors.map((factor) => <li key={factor}>{factor}</li>)}</ul>}
+      </details>
+      {workout.exercises.map((exercise, index) => (
+        <article className="panel stack" key={exercise.id}>
+          <div className="row workout-heading">
+            <div><p className="eyebrow">{exercise.muscle}</p><h2>{exercise.name}</h2></div>
+            <div className="row workout-actions">
+              <button className="btn" disabled={index === 0 || busy} aria-label="Переместить упражнение вверх" onClick={() => moveExercise(index, -1)}>↑</button>
+              <button className="btn" disabled={index === workout.exercises.length - 1 || busy} aria-label="Переместить упражнение вниз" onClick={() => moveExercise(index, 1)}>↓</button>
+              <button className="btn" disabled={busy} onClick={() => {
+                if (!exercise.sets.some((set) => set.doneAt !== undefined) || window.confirm('Заменить упражнение и удалить его подходы?')) setPicker(exercise.id)
+              }}>Заменить</button>
+            </div>
+          </div>
+          <div className="grid workout-form-grid">
+            <label className="field">Автоотдых, с <input type="number" min={0} max={900} step={1} value={exercise.rest}
+              onChange={(event) => modifyExercise(exercise.id, (item) => ({ ...item, rest: numericValue(event.target.value, 900) }))} /></label>
+            <label className="field">Группа суперсета <input maxLength={30} value={exercise.superset ?? ''} placeholder="Например, A"
+              onChange={(event) => modifyExercise(exercise.id, (item) => ({ ...item, superset: event.target.value }))} /></label>
+          </div>
+          {exercise.sets.map((set, setIndex) => {
+            const change = (values: Partial<WorkoutSet>) => setValues(exercise.id, set.id, values)
+            const done = set.doneAt !== undefined
+            return (
+              <fieldset key={set.id} className={`workout-fieldset workout-set stack${done ? ' workout-set-done' : ''}`}>
+                <legend>Подход {setIndex + 1}{done ? ' · Выполнен' : ''}</legend>
+                <div className="grid workout-form-grid">
+                  {(exercise.mode === 'weight' || exercise.mode === 'body') && <>
+                    {exercise.mode === 'weight' && <SetNumber label="Вес, кг" field="kg" set={set} change={change} />}
+                    <SetNumber label="Повторения" field="reps" set={set} change={change} />
+                  </>}
+                  {(exercise.mode === 'time' || exercise.mode === 'distance') && <SetNumber label="Время, с" field="seconds" set={set} change={change} />}
+                  {exercise.mode === 'distance' && <SetNumber label="Дистанция, км" field="distance" set={set} change={change} />}
+                  <label className="field">Тип <select value={set.kind} onChange={(event) => change({ kind: event.target.value as SetKind })}>
+                    <option value="work">Рабочий</option><option value="warmup">Разминка</option><option value="drop">Дроп-сет</option>
+                  </select></label>
+                  <button className={`btn workout-complete ${done ? '' : 'primary'}`} disabled={busy || Boolean(workout.pausedAt)}
+                    onClick={() => toggleSet(exercise, set)}>{done ? 'Снять отметку' : '✓ Выполнен'}</button>
+                </div>
+                {exercise.mode === 'weight' && <div className="row workout-actions">
+                  {[-2.5, 2.5].map((delta) => <button className="btn" key={delta}
+                    onClick={() => change({ kg: Math.round(Math.min(2000, Math.max(0, (set.kg ?? 0) + delta)) * 100) / 100 })}>
+                    {delta > 0 ? '+' : '−'}{Math.abs(delta).toLocaleString('ru')} кг
+                  </button>)}
+                  {done && <time className="muted" dateTime={new Date(set.doneAt ?? 0).toISOString()}>
+                    {new Date(set.doneAt ?? 0).toLocaleTimeString('ru', { hour: '2-digit', minute: '2-digit' })}
+                  </time>}
+                </div>}
+                <details>
+                  <summary>RIR, RPE, сторона и заметка</summary>
+                  <div className="grid workout-form-grid">
+                    <SetNumber label="RIR" field="rir" set={set} change={change} />
+                    <SetNumber label="RPE" field="rpe" set={set} change={change} />
+                    <label className="field">Сторона <select value={set.side ?? 'both'}
+                      onChange={(event) => change({ side: event.target.value as WorkoutSet['side'] })}>
+                      <option value="both">Обе</option><option value="left">Левая</option><option value="right">Правая</option>
+                    </select></label>
+                    <label className="field">Заметка <input maxLength={1000} value={set.note ?? ''}
+                      onChange={(event) => change({ note: event.target.value })} /></label>
+                  </div>
+                  <button className="btn" onClick={() => modifyExercise(exercise.id, (item) => ({ ...item, sets: item.sets.filter((entry) => entry.id !== set.id) }), true)}>Удалить подход</button>
+                </details>
+              </fieldset>
+            )
+          })}
+          <div className="row workout-actions">
+            <button className="btn" onClick={() => modifyExercise(exercise.id, (item) => ({ ...item, sets: [...item.sets, newSet()] }), true)}>＋ Подход</button>
+            <button className="btn" disabled={!exercise.sets.length} onClick={() => modifyExercise(exercise.id, (item) => ({
+              ...item, sets: [...item.sets, newSet(item.sets.at(-1))],
+            }), true)}>Копировать подход</button>
+            <button className="btn" onClick={() => commit((data) => ({ ...data, exercises: data.exercises.filter((item) => item.id !== exercise.id) }), true)}>Удалить упражнение</button>
+          </div>
+        </article>
+      ))}
+      <div className="panel stack">
+        {!workout.exercises.length && <p className="muted">Добавьте упражнение, чтобы записать первый подход.</p>}
+        <button className="btn primary" disabled={busy} onClick={() => setPicker('add')}>＋ Добавить упражнение</button>
+        <label className="field">Заметка о тренировке <textarea value={workout.note} maxLength={2000}
+          onChange={(event) => commit((data) => ({ ...data, note: event.target.value }))} /></label>
+        {error && <p role="alert">{error}</p>}
+        <div className="row workout-actions">
+          <button className="btn primary" disabled={busy} onClick={() => void finish()}>Завершить тренировку</button>
+          <button className="btn danger" disabled={busy} onClick={() => void cancel()}>Отменить тренировку</button>
+        </div>
+      </div>
+    </section>
+  )
+}

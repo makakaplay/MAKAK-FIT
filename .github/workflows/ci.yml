@@ -1,0 +1,94 @@
+name: MAKAK FIT CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  web:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm test
+      - run: npm run build
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:e2e
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MAKAK-FIT-PWA
+          path: dist/
+      - uses: actions/upload-pages-artifact@v3
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        with:
+          path: dist
+  android:
+    runs-on: ubuntu-latest
+    needs: web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: microsoft
+          java-version: '21'
+      - run: npm ci
+      - run: npm run build
+      - run: npx cap sync android
+      - working-directory: android
+        run: bash ./gradlew :app:assembleDebug --console=plain
+      - run: cp android/app/build/outputs/apk/debug/app-debug.apk MAKAK_FIT_v1.0-test.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MAKAK-FIT-Android-test
+          path: MAKAK_FIT_v1.0-test.apk
+  pages:
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    needs: web
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/deploy-pages@v4
+        id: deploy
+  test-release:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    needs: [web, android]
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: MAKAK-FIT-PWA
+          path: dist
+      - uses: actions/download-artifact@v4
+        with:
+          name: MAKAK-FIT-Android-test
+      - run: (cd dist && zip -rq ../MAKAK_FIT_v1.0_PWA.zip .)
+      - name: Publish test release
+        run: |
+          if gh release view v1.0.0-test --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            exit 0
+          fi
+          gh release create v1.0.0-test MAKAK_FIT_v1.0-test.apk MAKAK_FIT_v1.0_PWA.zip \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease \
+            --title 'MAKAK FIT 1.0 · тестовая версия' \
+            --notes 'APK подписан отладочным ключом. Статус платформ и интеграций описан в TEST_REPORT.md и INTEGRATIONS.md.'

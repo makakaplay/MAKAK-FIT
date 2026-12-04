@@ -1,0 +1,138 @@
+import { lazy, Suspense, useEffect, useState, type FormEvent } from 'react';
+import { createRoot } from 'react-dom/client';
+import { Capacitor } from '@capacitor/core';
+import { Activity, Archive, BarChart3, Bell, CalendarDays, ChevronRight, CircleHelp, Dumbbell, HeartPulse, House, LockKeyhole, Menu, Moon, Scale, Smartphone, UserRound, Utensils, X } from 'lucide-react';
+import '@fontsource-variable/manrope';
+import './style.css';
+import { Dashboard } from './dashboard';
+import { art, Brand, defaultSettings, hashPin, Onboarding, ProfilePage, useProfile, useSettings, useTheme } from './profile';
+import { retryStore, useCollection, useStoreError, useStoreReady, type Row } from './store';
+import { Reminders, useNativeRestNotification } from './reminders';
+
+const Workouts = lazy(() => import('./workouts/Workouts').then(module => ({ default: module.Workouts })));
+const Journals = lazy(() => import('./journals/Journals').then(module => ({ default: module.Journals })));
+const Backup = lazy(() => import('./backup/Backup').then(module => ({ default: module.Backup })));
+const Devices = lazy(() => import('./devices').then(module => ({ default: module.Devices })));
+
+const primary = [
+  { page: 'home', title: 'Главная', icon: House }, { page: 'workouts', title: 'Тренировки', icon: Dumbbell },
+  { page: 'nutrition', title: 'Питание', icon: Utensils }, { page: 'sleep', title: 'Сон', icon: Moon },
+  { page: 'profile', title: 'Профиль', icon: UserRound },
+];
+const secondary = [
+  { page: 'progress', title: 'Прогресс', icon: BarChart3 }, { page: 'recovery', title: 'Восстановление', icon: HeartPulse },
+  { page: 'body', title: 'Замеры тела', icon: Scale }, { page: 'wellbeing', title: 'Самочувствие', icon: Activity },
+  { page: 'calendar', title: 'Календарь', icon: CalendarDays }, { page: 'devices', title: 'Устройства', icon: Smartphone },
+  { page: 'backup', title: 'Резервные копии', icon: Archive }, { page: 'reminders', title: 'Напоминания', icon: Bell },
+];
+const workoutPages = new Set(['workouts', 'live', 'library', 'programs', 'records']);
+const journalPages = new Set(['nutrition', 'water', 'sleep', 'wellbeing', 'recovery', 'body', 'progress', 'calendar', 'cycle']);
+const storageAvailable = () => navigator.storage?.persist?.().catch(() => undefined);
+function route() { return location.hash.slice(1) || 'home'; }
+function navigation(next: string) { location.hash = next; }
+
+function useRefresh() {
+  const [pending, setPending] = useState<ServiceWorker | null>(null);
+  useEffect(() => {
+    if (!import.meta.env.PROD || Capacitor.isNativePlatform() || !('serviceWorker' in navigator)) return;
+    let active = true;
+    void navigator.serviceWorker.register(import.meta.env.BASE_URL + 'sw.js').then(registration => {
+      if (!active) return;
+      if (registration.waiting && navigator.serviceWorker.controller) setPending(registration.waiting);
+      registration.addEventListener('updatefound', () => {
+        const worker = registration.installing;
+        worker?.addEventListener('statechange', () => {
+          if (worker.state === 'installed' && navigator.serviceWorker.controller && active) setPending(worker);
+        });
+      });
+    }).catch(() => undefined);
+    return () => { active = false; };
+  }, []);
+  return pending ? () => {
+    navigator.serviceWorker.addEventListener('controllerchange', () => location.reload(), { once: true });
+    pending.postMessage('activate-update');
+  } : null;
+}
+
+function Lock({ unlock }: { unlock: () => void }) {
+  const [pin, setPin] = useState('');
+  const [message, setMessage] = useState('');
+  const [busy, setBusy] = useState(false);
+  async function check(event: FormEvent) {
+    event.preventDefault();
+    if (busy) return;
+    setBusy(true);
+    try {
+      const digest = JSON.parse(localStorage.getItem('makak-pin') ?? 'null') as { salt: number[]; value: string } | null;
+      if (!digest || await hashPin(pin, new Uint8Array(digest.salt)) === digest.value) unlock();
+      else setMessage('PIN-код не совпадает.');    
+    } catch { setMessage('Проверку PIN-кода не удалось выполнить.'); }
+    finally { setBusy(false); setPin(''); }
+  }
+  return <main className="onboard-shell"><form className="panel stack onboard-card" onSubmit={check}><Brand/><h1><LockKeyhole/> Разблокировка</h1><label className="field">PIN-код<input autoFocus autoComplete="current-password" type="password" inputMode="numeric" pattern="[0-9]{4,12}" required value={pin} onChange={event => setPin(event.target.value)} /></label>{message && <p role="alert">{message}</p>}<button className="btn primary align-start" disabled={busy}>Разблокировать</button></form></main>;
+}
+function Loading() { return <div className="panel empty" role="status">Загрузка раздела…</div>; }
+
+function App() {
+  const [url, setUrl] = useState(route);
+  const [menu, setMenu] = useState(false);
+  const [locked, setLocked] = useState(() => localStorage.getItem('makak-pin') !== null);
+  const profile = useProfile();
+  const settings = useSettings();
+  const ready = useStoreReady();
+  const error = useStoreError();
+  const live = useCollection<Row & { data: { title: string; rest?: { endsAt?: number } } }>('activeWorkout')[0];
+  const applyUpdate = useRefresh();
+  useNativeRestNotification(live?.data.rest?.endsAt, !!settings.reminders, ready);
+  const [page, query] = url.split('?');
+  const date = new URLSearchParams(query).get('date') ?? undefined;
+  useTheme(profile ? settings : defaultSettings);
+
+  useEffect(() => {
+    const changed = () => { setUrl(route()); setMenu(false); window.scrollTo(0, 0); };
+    window.addEventListener('hashchange', changed);
+    return () => window.removeEventListener('hashchange', changed);
+  }, []);
+  function navigate(next: string) { setMenu(false); navigation(next); }
+  if (!ready) return <main className="onboard-shell"><section className="panel stack onboard-card"><Brand/>{error ? <><p role="alert">{error}</p><button className="btn" onClick={() => void retryStore()}>Повторить</button></> : <Loading/>}</section></main>;
+  if (locked && profile) return <Lock unlock={() => setLocked(false)}/>;
+  if (!profile) return <Suspense fallback={<Loading/>}><Onboarding complete={next => { void storageAvailable(); navigate(next ?? 'home'); }}/></Suspense>;
+
+  const marked = (key: string) => key === page || (key === 'workouts' && workoutPages.has(page)) || (key === 'nutrition' && page === 'water') || (key === 'profile' && page === 'settings');
+  const nav = (item: typeof primary[number]) => <a key={item.page} href={'#' + item.page} className={'nav-link' + (marked(item.page) ? ' current' : '')} aria-current={marked(item.page) ? 'page' : undefined} onClick={() => setMenu(false)}><item.icon size={20}/><span>{item.title}</span></a>;
+  return <div className={'app-shell' + (live && page !== 'live' ? ' has-live' : '')}>
+    <a className="skip-link" href="#app-content" onClick={event => { event.preventDefault(); document.getElementById('app-content')?.focus(); }}>К содержанию</a>
+    <aside className={'sidebar' + (menu ? ' open' : '')} aria-label="Разделы приложения">
+      <div className="side-top"><a href="#home" aria-label="MAKAK FIT, главная" onClick={() => setMenu(false)}><Brand/></a><button type="button" className="icon-btn menu-close" aria-label="Закрыть меню" onClick={() => setMenu(false)}><X size={21}/></button></div>
+      <nav aria-label="Основное меню" className="side-nav">{primary.map(nav)}</nav>
+      <nav aria-label="Другие разделы" className="side-nav secondary"><p className="eyebrow">ДНЕВНИК И ДАННЫЕ</p>{secondary.map(nav)}</nav>
+      <div className="side-footer"><span className="signal"/> Хранение на устройстве</div>
+    </aside>
+    {menu && <button className="menu-overlay" aria-label="Закрыть боковое меню" onClick={() => setMenu(false)}/>}
+    <div className="workspace">
+      <header className="topbar"><div className="top-brand"><button type="button" className="icon-btn menu-toggle" aria-label="Открыть меню" aria-expanded={menu} onClick={() => setMenu(!menu)}><Menu size={23}/></button><a href="#home"><Brand/></a></div>
+        <span className="app-kicker">FITNESS <span>&amp;</span> RECOVERY</span>
+        <div className="row top-actions"><button className="icon-btn" aria-label="Напоминания" onClick={() => navigate('reminders')}><Bell size={20}/></button><button className="top-avatar" aria-label="Профиль" onClick={() => navigate('profile')}><img src={art(profile.avatar ?? profile.interface)} alt=""/></button></div>
+      </header>
+      <main id="app-content" tabIndex={-1} className="app-content">
+        {error && <div className="panel row between" role="alert">{error}<button className="btn" onClick={() => void retryStore()}>Повторить</button></div>}
+        {applyUpdate && <div className="panel row between"><span>Доступно обновление MAKAK FIT</span><button className="btn" disabled={!!live} onClick={applyUpdate}>Обновить</button></div>}
+        <Suspense fallback={<Loading/>}>
+          {page === 'home' ? <Dashboard profile={profile} settings={settings} navigate={navigate} active={!!live}/>
+            : workoutPages.has(page) ? <Workouts page={page} navigate={navigate}/>
+            : journalPages.has(page) ? <Journals key={date ?? page} page={page} navigate={navigate} date={date}/>
+            : page === 'backup' ? <div className="page-content stack"><header className="page-heading"><p className="eyebrow">ЛОКАЛЬНЫЕ ДАННЫЕ</p><h1>Резервные копии</h1></header><Backup/></div>
+            : page === 'devices' ? <Devices/>
+            : page === 'reminders' ? <Reminders enabled={!!settings.reminders} />
+            : page === 'profile' || page === 'settings' ? <ProfilePage key={page + profile.id} page={page} profile={profile} settings={settings} navigate={navigate}/>
+            : <section className="panel stack"><h1><CircleHelp size={24}/> Раздел не найден</h1><button className="btn align-start" onClick={() => navigate('home')}>На главную</button></section>}
+        </Suspense>
+      </main>
+    </div>
+    {live && page !== 'live' && <button className="live-return" onClick={() => navigate('live')}><span className="signal"/><strong>LIVE</strong><span>{live.data.title}</span><ChevronRight size={18}/></button>}
+    <nav className="bottom-nav" aria-label="Быстрая навигация">{primary.map(nav)}</nav>
+  </div>;
+}
+
+const root = document.getElementById('root');
+if (root) createRoot(root).render(<App/>);

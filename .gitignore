@@ -1,0 +1,12 @@
+node_modules/
+dist/
+playwright-report/
+test-results/
+*.keystore
+*.jks
+*.apk
+*.ipa
+*.p12
+*.mobileprovision
+.env*
+.DS_Store

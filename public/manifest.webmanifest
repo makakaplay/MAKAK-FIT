@@ -1,0 +1,17 @@
+{
+  "id": "./",
+  "name": "MAKAK FIT",
+  "short_name": "MAKAK FIT",
+  "description": "Дневник тренировок, питания, сна и восстановления",
+  "lang": "ru",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#0B0D12",
+  "theme_color": "#0B0D12",
+  "icons": [
+    {"src":"brand/icon-192.png","sizes":"192x192","type":"image/png","purpose":"any"},
+    {"src":"brand/icon-512.png","sizes":"512x512","type":"image/png","purpose":"any"},
+    {"src":"brand/maskable-512.png","sizes":"512x512","type":"image/png","purpose":"maskable"}
+  ]
+}

@@ -1,0 +1,48 @@
+import { expect, test } from '@playwright/test'
+
+test('записывает тренировку, восстанавливает её офлайн и сохраняет рекорд', async ({ context, page }) => {
+  await page.goto('./')
+  await page.getByRole('button', { name: 'Начать', exact: true }).click()
+  await page.getByRole('button', { name: 'Мужской', exact: true }).click()
+  await page.getByRole('button', { name: 'Далее', exact: true }).click()
+  await page.getByLabel('Имя или псевдоним').fill('Алекс')
+  for (let step = 0; step < 4; step += 1) {
+    await page.getByRole('button', { name: 'Далее', exact: true }).click()
+  }
+  await page.getByRole('button', { name: 'Открыть приложение', exact: true }).click()
+
+  await page.getByRole('button', { name: 'Начать тренировку', exact: true }).click()
+  await page.getByRole('button', { name: 'Свободная тренировка', exact: false }).click()
+  await page.getByRole('button', { name: 'Добавить упражнение', exact: false }).click()
+  await page.getByRole('button', { name: 'Выбрать: Жим штанги лёжа', exact: true }).click()
+  await page.getByLabel('Вес, кг', { exact: true }).fill('40')
+  await page.getByLabel('Повторения', { exact: true }).fill('8')
+  await page.getByRole('button', { name: '✓ Выполнен', exact: true }).click()
+  await expect(page.getByText('Подход 1 · Выполнен', { exact: true })).toBeVisible()
+  await expect(page.getByLabel('Осталось времени отдыха')).not.toHaveText('0:00')
+  await page.getByRole('button', { name: 'Пауза', exact: true }).click()
+  await expect(page.getByRole('button', { name: 'Продолжить', exact: true })).toBeVisible()
+
+  await page.getByRole('navigation', { name: 'Основное меню' }).getByRole('link', { name: 'Главная', exact: true }).click()
+  await expect(page.getByRole('button', { name: 'LIVE Свободная тренировка' })).toBeVisible()
+  await page.getByRole('button', { name: 'LIVE Свободная тренировка' }).click()
+  await expect(page.getByRole('button', { name: 'Продолжить', exact: true })).toBeVisible()
+
+  await expect.poll(() => page.evaluate(() => Boolean(navigator.serviceWorker.controller))).toBe(true)
+  await context.setOffline(true)
+  await page.reload()
+  await expect(page.getByText('Подход 1 · Выполнен', { exact: true })).toBeVisible()
+  await expect(page.getByLabel('Вес, кг', { exact: true })).toHaveValue('40')
+  await expect(page.getByLabel('Повторения', { exact: true })).toHaveValue('8')
+  await page.getByRole('button', { name: 'Продолжить', exact: true }).click()
+  await page.getByRole('button', { name: 'Завершить тренировку', exact: true }).click()
+  await expect(page.getByText('Тренировка сохранена.', { exact: true })).toBeVisible()
+  await expect(page.getByText('Новые личные рекорды', { exact: false })).toBeVisible()
+  await page.getByRole('button', { name: 'К истории', exact: false }).click()
+  await expect(page.getByRole('heading', { name: 'История тренировок', exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: /Свободная тренировка.*1 подх\./ })).toBeVisible()
+  await page.getByRole('button', { name: 'Рекорды', exact: true }).click()
+  const maximum = page.locator('article').filter({ hasText: 'Максимальный вес' })
+  await expect(maximum.getByRole('heading', { name: 'Жим штанги лёжа' })).toBeVisible()
+  await expect(maximum.getByText('40 кг', { exact: true })).toBeVisible()
+})

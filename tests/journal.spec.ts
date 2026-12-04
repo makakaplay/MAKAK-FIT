@@ -1,0 +1,79 @@
+import { expect, test } from '@playwright/test';
+
+test.use({ timezoneId: 'Europe/Moscow' });
+
+test('female profile, all themes, offline journals and planning', async ({ context, page }) => {
+  await page.clock.setFixedTime(new Date('2026-04-04T12:00:00+03:00'));
+  await page.goto('./');
+  await page.getByRole('button', { name: 'Начать', exact: true }).click();
+  await page.getByRole('button', { name: 'Женский', exact: true }).click();
+  await page.getByRole('button', { name: 'Далее', exact: true }).click();
+  await page.getByLabel('Имя или псевдоним').fill('Лена');
+  await page.getByLabel('Возраст', { exact: true }).fill('32');
+  for (let step = 0; step < 4; step += 1) {
+    await page.getByRole('button', { name: 'Далее', exact: true }).click();
+  }
+  await page.getByRole('button', { name: 'Открыть приложение', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Привет, Лена.' })).toBeVisible();
+
+  await page.goto('./#settings');
+  const themes = ['AMOLED', 'Arctic', 'Rose', 'Ocean', 'Crimson', 'Forest', 'Gold', 'Graphite', 'Custom', 'Neon'];
+  for (const theme of themes) {
+    const option = page.getByRole('button', { name: theme, exact: true });
+    await option.click();
+    await expect(option).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
+  }
+
+  await expect.poll(() => page.evaluate(() => Boolean(navigator.serviceWorker.controller))).toBe(true);
+  await context.setOffline(true);
+  await page.goto('./#nutrition');
+  await page.getByRole('button', { name: 'Добавить еду', exact: true }).click();
+  await page.getByLabel('Поиск по продуктам, рецептам и штрихкодам').fill('яблоко');
+  await page.getByRole('combobox', { name: 'Продукт', exact: true }).selectOption({ label: 'Яблоко с кожурой, сырое' });
+  await page.getByLabel('Масса порции, г').fill('150');
+  await page.getByRole('button', { name: 'Добавить в дневник', exact: true }).click();
+  const apple = page.locator('.journey-list-row').filter({ hasText: 'Яблоко с кожурой, сырое' });
+  await expect(apple).toContainText('150 г');
+  await expect(apple).toContainText('78 ккал');
+  await page.getByRole('button', { name: 'Вода', exact: true }).click();
+  await page.getByRole('button', { name: '+250 мл', exact: true }).click();
+  await expect(page.locator('.journey-water-value')).toHaveText('250 мл');
+
+  await page.goto('./#sleep');
+  await page.getByRole('button', { name: 'Записать сон', exact: true }).click();
+  await page.getByLabel('Засыпание', { exact: true }).fill('2026-04-03T23:15');
+  await page.getByLabel('Пробуждение', { exact: true }).fill('2026-04-04T07:15');
+  await page.getByRole('button', { name: 'Сохранить сон', exact: true }).click();
+  await expect(page.locator('.journey-water-value')).toContainText('8 ч 0 мин');
+  await expect(page.getByText('23:15 – 07:15 · 8 ч 0 мин · Ручная запись', { exact: true })).toBeVisible();
+
+  await page.goto('./#body');
+  await page.getByRole('button', { name: 'Добавить замер', exact: true }).click();
+  await page.getByLabel('Вес, кг', { exact: true }).fill('62.5');
+  await page.getByRole('button', { name: 'Сохранить замер', exact: true }).click();
+  await expect(page.getByText('Вес 62,5 кг', { exact: true })).toBeVisible();
+
+  await page.goto('./#wellbeing');
+  await page.getByRole('combobox', { name: 'Энергия', exact: true }).selectOption('2');
+  await page.getByRole('button', { name: 'Сохранить самочувствие', exact: true }).click();
+  await expect(page.getByText('Энергия 2/5', { exact: true })).toBeVisible();
+  await page.getByLabel('Включить ведение цикла', { exact: true }).check();
+  const cycle = page.getByRole('heading', { name: 'Дневник менструального цикла' }).locator('..').locator('..');
+  await cycle.getByRole('button', { name: 'Сохранить', exact: true }).click();
+  await cycle.getByLabel('Симптомы и самочувствие').fill('Заметка о самочувствии');
+  await cycle.getByRole('button', { name: 'Сохранить запись цикла', exact: true }).click();
+  await expect(cycle.locator('.journey-list-row').getByText('Заметка о самочувствии', { exact: true })).toBeVisible();
+
+  await page.goto('./#recovery');
+  await expect(page.getByRole('heading', { name: 'Умеренная усталость' })).toBeVisible();
+  await expect(page.getByText('Вы отметили низкую энергию.', { exact: true })).toBeVisible();
+  await page.goto('./#calendar?date=2026-04-04');
+  await page.getByRole('button', { name: 'Запланировать тренировку' }).click();
+  await page.getByLabel('Название тренировки').fill('Тренировка с резинками');
+  await page.getByRole('button', { name: 'Сохранить', exact: true }).click();
+  await expect(page.getByText('Тренировка с резинками', { exact: true })).toBeVisible();
+  await page.reload();
+  await expect(page.getByText('Тренировка с резинками', { exact: true })).toBeVisible();
+  await expect(page.getByText('Ночной сон', { exact: true })).toBeVisible();
+});
