@@ -106,3 +106,8 @@
 .nutrition-calendar span { min-height: 34px; display:grid; place-items:center; background:var(--surface); border:1px solid var(--line); border-radius:8px; color:var(--muted); font-variant-numeric:tabular-nums; }
 .nutrition-calendar span.logged { background:color-mix(in srgb,var(--accent) 15%,var(--surface)); border-color:var(--accent); color:var(--text); font-weight:800; }
 .journey-inset a { color:var(--cyan); text-decoration:underline; }
+
+/* Sleep & Recovery PRO */
+.sleep-day-grid { display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); gap:.35rem; }
+.sleep-day-grid span { display:grid; place-items:center; min-height:34px; border-radius:8px; border:1px solid var(--line); background:var(--surface); color:var(--muted); }
+.sleep-day-grid span.logged { color:var(--text); background:color-mix(in srgb,var(--accent) 15%,var(--surface)); border-color:var(--accent); font-weight:750; }

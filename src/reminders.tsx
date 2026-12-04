@@ -41,10 +41,10 @@ export function useNativeRestNotification(endsAt: number | undefined, enabled: b
     }).catch(() => undefined);
   }, [enabled, endsAt, ready]);
 }
-export function Reminders({ enabled }: { enabled: boolean }) {
+export function Reminders({ enabled, sleepPreset = false }: { enabled: boolean; sleepPreset?: boolean }) {
   const reminders = useCollection<Reminder>('reminders');
-  const [title, setTitle] = useState(options[0]);
-  const [time, setTime] = useState('19:00');
+  const [title, setTitle] = useState(sleepPreset ? options[1] : options[0]);
+  const [time, setTime] = useState(sleepPreset ? '22:00' : '19:00');
   const [status, setStatus] = useState('');
   const [saving, setSaving] = useState(false);
 

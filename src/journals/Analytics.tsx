@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import type { HealthRecord } from '../devices';
 import { useCoach } from '../workouts/Coach';
+import { RecoveryContext } from './RecoveryPro';
 import { newId, putRecord, today, useCollection } from '../store';
 import { activeSeconds, computeRecords, recordLabels, sessionTotals, type PersonalRecord, type WorkoutRow } from '../workouts/engine';
 import { DateField, Empty, JournalForm, Remove, Section, Spark, num, stringValue, useJournalSettings, type Point } from './common';
@@ -168,15 +169,9 @@ export function Progress({ navigate }: Props) {
 export function Recovery({ navigate }: Props) {
   const { assessment: result } = useCoach();
   const health = useCollection<HealthRecord>('healthRecords');
-  const healthFacts = [
-    { label: 'Пульс в покое', key: 'restingHeartRate', unit: ' уд/мин' },
-    { label: 'Вариабельность пульса', key: 'hrv', unit: ' мс' },
-  ].flatMap(item => {
-    const records = health.filter(row => row.key === item.key && row.value > 0).sort((a, b) => b.start.localeCompare(a.start));
-    const row = records[0];
-    if (!row || today(new Date(row.start)) < daysAgo(6)) return [];
-    return [{ label: item.label + ' · ' + formatDate(today(new Date(row.start))), value: num.format(row.value) + item.unit }];
-  });
+  const logs = useSleep();
+  const wellbeing = useCollection<WellbeingEntry>('wellbeing');
+  const workouts = useCollection<WorkoutRow>('workouts');
   return <div className="stack journey">
     <Section title="Состояние восстановления">
       <div className="journey-inset journey-recovery">
@@ -184,13 +179,14 @@ export function Recovery({ navigate }: Props) {
         <p>{result.advice}</p>
       </div>
       {result.factors.length > 0 && <ul className="journey-factors">{result.factors.map(factor => <li key={factor}>{factor}</li>)}</ul>}
+      <div className="journey-inset"><strong>Полнота записей</strong><p>Ночей за неделю: {result.nights}/7.</p>{result.missing.length ? <p>Не хватает: {result.missing.join('; ')}.</p> : <p>Основные данные внесены. Это не гарантия восстановления.</p>}</div>
       <div className="journey-actions">
         <button className="btn primary" onClick={() => navigate('wellbeing')}>Записать самочувствие</button>
         <button className="btn" onClick={() => navigate('sleep')}>Открыть сон</button>
         <button className="btn" onClick={() => navigate('coach')}>Тренер MAKAK</button>
       </div>
     </Section>
-    {!!healthFacts.length && <Section title="Показатели с устройств"><Facts facts={healthFacts} /></Section>}
+    <RecoveryContext logs={logs} wellbeing={wellbeing} history={workouts} health={health}/>
   </div>;
 }
 

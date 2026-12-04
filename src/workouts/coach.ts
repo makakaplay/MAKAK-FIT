@@ -2,6 +2,7 @@ import type { SleepEntry, WellbeingEntry } from '../journals/model'
 import type { WorkoutRow } from './engine'
 import type { Program } from './Programs'
 import { exerciseTrend, previousSets } from './pro'
+import { sleepDays, sleepReference } from '../journals/sleepPro'
 
 export interface CoachProfile {
   age?: number; experience?: string; pause?: string; goals?: string[];
@@ -22,7 +23,7 @@ export function coachAssessment(input: CoachInput) {
   const { profile, sleeps, checkin, history, now, date } = input
   const age = profile?.age
   const adult = typeof age === 'number' && Number.isFinite(age) && age >= 18
-  const sleepMinimum = adult ? 420 : 480
+  const sleepMinimum = sleepReference(age) ?? 480
   const factors: string[] = []
   const missing: string[] = []
   const recent = history.filter(row => row.date >= dateOffset(date, -6) && row.date <= date && (row.data.endedAt ?? row.data.startedAt) <= now)
@@ -30,11 +31,8 @@ export function coachAssessment(input: CoachInput) {
   const last = [...past].sort((a,b) => b.date.localeCompare(a.date) || b.data.startedAt - a.data.startedAt)[0]
   const gap = last ? Math.max(0, Math.round((Date.parse(date + 'T12:00:00Z') - Date.parse(last.date + 'T12:00:00Z')) / 86400000)) : undefined
   const returning = gap === undefined || gap >= 14
-  const logs = sleeps.filter(row => row.kind === 'night' && row.date >= dateOffset(date, -6) && row.date <= date && Number.isFinite(row.minutes) && row.minutes > 0 && row.minutes <= 1440 && Number.isFinite(Date.parse(row.end)) && Date.parse(row.end) <= now)
-  const nights = new Map<string, number>()
-  // Overlapping imported sessions are already filtered by combinedSleep.
-  // Use the longest entry per date as a conservative reference, not a medical sleep total.
-  for (const log of logs) nights.set(log.date, Math.max(nights.get(log.date) ?? 0, log.minutes))
+  const days = sleepDays(sleeps, date, 7, now)
+  const nights = new Map(days.flatMap(day => day.night === undefined ? [] : [[day.date, day.night] as const]))
   const latest = nights.get(date)
   const shortNights = [...nights.values()].filter(minutes => minutes < sleepMinimum).length
   const current = checkin?.date === date ? checkin : undefined

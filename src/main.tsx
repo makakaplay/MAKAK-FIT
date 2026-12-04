@@ -126,7 +126,7 @@ function App() {
             : page === 'backup' ? <div className="page-content stack"><header className="page-heading"><p className="eyebrow">ЛОКАЛЬНЫЕ ДАННЫЕ</p><h1>Резервные копии</h1></header><Backup/></div>
             : page === 'coach' ? <Coach navigate={navigate}/>
             : page === 'devices' ? <Devices/>
-            : page === 'reminders' ? <Reminders enabled={!!settings.reminders} />
+            : page === 'reminders' ? <Reminders key={query ?? ''} enabled={!!settings.reminders} sleepPreset={new URLSearchParams(query).get('kind') === 'sleep'} />
             : page === 'profile' || page === 'settings' ? <ProfilePage key={page + profile.id} page={page} profile={profile} settings={settings} navigate={navigate}/>
             : <section className="panel stack"><h1><CircleHelp size={24}/> Раздел не найден</h1><button className="btn align-start" onClick={() => navigate('home')}>На главную</button></section>}
         </Suspense></div>

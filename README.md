@@ -1,4 +1,6 @@
-# MAKAK FIT 1.5 · Nutrition PRO
+# MAKAK FIT 1.6 · Sleep & Recovery PRO
+
+Методика и ограничения: [SLEEP_1.6.md](SLEEP_1.6.md).
 
 Питание, источники и ограничения: [NUTRITION_1.5.md](NUTRITION_1.5.md).
 

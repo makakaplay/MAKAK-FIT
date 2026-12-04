@@ -1,5 +1,7 @@
 import { useState } from 'react';
 import type { HealthRecord } from '../devices';
+import { SleepOverview } from './RecoveryPro';
+import { sleepDays } from './sleepPro';
 import { newId, putRecord, today, useCollection } from '../store';
 import { DateField, Empty, JournalForm, PhotoField, Remove, SafePhoto, Scale, Section, Spark, num, numberValue, stringValue, useJournalSettings } from './common';
 import {
@@ -58,7 +60,7 @@ export function Sleep({ initialDate }: { initialDate?: string }) {
   const inPeriod = logs.filter(entry => (entry.date === initialDate || entry.date >= daysAgo(period - 1)) && entry.date <= today());
   const nightLogs = inPeriod.filter(entry => entry.kind === 'night');
   const periodDays = [...groupDates(nightLogs)].reverse();
-  const durationPoints = periodDays.map(([date, entries]) => ({ date, value: entries.reduce((sum, entry) => sum + entry.minutes, 0) }));
+  const durationPoints = sleepDays(inPeriod, today(), period, Date.now()).flatMap(day => day.night === undefined ? [] : [{ date: day.date, value: day.night }]);
   const duration = average(durationPoints.map(item => item.value));
   const rhythmPoints = (mode: 'start' | 'end') => periodDays.flatMap(([date, entries]) => {
     const first = entries.reduce((entry, next) => (mode === 'start'
@@ -100,6 +102,7 @@ export function Sleep({ initialDate }: { initialDate?: string }) {
       {chart === 'end' && <Spark points={end} label="Время пробуждения по записям" max={1440} format={hhmm} />}
       {guide && <p className="muted journey-note">Ориентир для вашей возрастной группы — {guide} сна в сутки. <a href="https://www.cdc.gov/sleep/about/" rel="noreferrer" target="_blank">Данные CDC</a></p>}
     </Section>
+    <SleepOverview logs={logs} age={profile?.age}/>
     <Section title="История сна">
       {!inPeriod.length && <Empty>За выбранный период записей нет.</Empty>}
       {inPeriod.map(entry => <div className="journey-list-row" key={entry.id}>
@@ -126,6 +129,7 @@ export function Sleep({ initialDate }: { initialDate?: string }) {
 }
 
 function SleepEditor({ entry, close }: { entry?: SleepEntry; close: () => void }) {
+  const existingLogs = useCollection<SleepEntry>('sleep');
   const [start, setStart] = useState(entry?.startLocal ?? (entry ? localDateTime(new Date(entry.start)) : ''));
   const [end, setEnd] = useState(entry?.endLocal ?? (entry ? localDateTime(new Date(entry.end)) : ''));
   const [startOffset, setStartOffset] = useState(entry?.startOffset ?? '');
@@ -142,6 +146,8 @@ function SleepEditor({ entry, close }: { entry?: SleepEntry; close: () => void }
       const bedLocal = stringValue(values, 'bed');
       const bed = bedLocal ? toInstant(bedLocal, startOffset) : undefined;
       if (bedLocal && (!bed || Date.parse(bed) > Date.parse(started))) throw new Error('Время отхода ко сну должно быть не позднее засыпания.');
+      const overlap = existingLogs.some(other => other.id !== entry?.id && Date.parse(started) < Date.parse(other.end) && Date.parse(other.start) < Date.parse(ended));
+      if (overlap) throw new Error('Время пересекается с другой ручной записью сна. Исправьте существующую запись.');
       await putRecord<SleepEntry>('sleep', {
         id: entry?.id ?? newId(), date: end.slice(0, 10), start: started, end: ended, bed,
         startLocal: start, endLocal: end, bedLocal: bedLocal || undefined,
