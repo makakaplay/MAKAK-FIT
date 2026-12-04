@@ -137,3 +137,8 @@
   body:has(.analytics-print-only) .analytics-print-only tr { break-inside:avoid; }
   body:has(.analytics-print-only) .analytics-print-only thead { display:table-header-group; }
 }
+
+.journey-bars button > span { transform-origin:bottom; transition:height var(--motion-normal) var(--motion-ease),background-color var(--motion-fast); }
+:root[data-motion-style=smooth] .journey-bars button > span { animation:bar-rise 260ms var(--motion-ease) both; }
+.journey-bars button[aria-pressed=true] { transition:background-color var(--motion-normal),border-color var(--motion-normal); }
+@media print { .route-surface { opacity:1!important;transform:none!important; } }

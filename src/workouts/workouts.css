@@ -165,3 +165,12 @@
 .motion-cue p { margin:.25rem 0 0; }
 .exercise-motion .row { flex-wrap:wrap; }
 .exercise-motion input[type=range] { width:100%; }
+
+/* Timer displays real remaining time; no layout reflow on each tick. */
+.rest-track span { width:100%; transform-origin:left center; transition:transform 240ms linear; }
+.workout-fieldset { transition:border-color var(--motion-normal),background-color var(--motion-normal); }
+:root[data-motion-style=smooth] .workout-set-done legend { animation:set-confirm 220ms var(--motion-ease) both; transform-origin:left center; }
+@keyframes set-confirm { from{opacity:.65;scale:.98;}to{opacity:1;scale:1;} }
+.pro-bar-fill { transform-origin:bottom; transition:height var(--motion-normal) var(--motion-ease); }
+:root[data-motion-style=smooth] .pro-bar-fill { animation:bar-rise 260ms var(--motion-ease) both; }
+.muscle-track span { transition:width var(--motion-normal) var(--motion-ease); }

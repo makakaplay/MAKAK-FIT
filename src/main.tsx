@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useState, type FormEvent } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState, type FormEvent } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Capacitor } from '@capacitor/core';
 import { Activity, Archive, BarChart3, Bell, CalendarDays, ChevronRight, CircleHelp, Dumbbell, HeartPulse, House, LockKeyhole, Menu, Moon, Scale, Smartphone, UserRound, Utensils, X } from 'lucide-react';
@@ -9,6 +9,7 @@ import { art, Brand, defaultSettings, hashPin, Onboarding, ProfilePage, useProfi
 import { retryStore, useCollection, useStoreError, useStoreReady, type Row } from './store';
 import { Reminders, useNativeRestNotification } from './reminders';
 import { RouteBoundary } from './RouteBoundary';
+import { useRouteMotion } from './uiMotion';
 
 const Workouts = lazy(() => import('./workouts/Workouts').then(module => ({ default: module.Workouts })));
 const Journals = lazy(() => import('./journals/Journals').then(module => ({ default: module.Journals })));
@@ -87,6 +88,10 @@ function Loading() { return <div className="panel empty" role="status">Загр�
 function App() {
   const [url, setUrl] = useState(route);
   const [menu, setMenu] = useState(false);
+  const surface=useRef<HTMLDivElement>(null);
+  const menuToggle=useRef<HTMLButtonElement>(null);
+  const menuClose=useRef<HTMLButtonElement>(null);
+  const [mobile,setMobile]=useState(()=>matchMedia('(max-width:760px)').matches);
   const [locked, setLocked] = useState(() => localStorage.getItem('makak-pin') !== null);
   const profile = useProfile();
   const settings = useSettings();
@@ -98,6 +103,22 @@ function App() {
   const [page, query] = url.split('?');
   const date = new URLSearchParams(query).get('date') ?? undefined;
   useTheme(profile ? settings : defaultSettings);
+  useRouteMotion(surface,url,settings.animation!==false,settings.motionStyle==='minimal',ready&&!!profile&&!locked);
+  useEffect(()=>{
+    const media=matchMedia('(max-width:760px)');
+    const changed=()=>{setMobile(media.matches);if(!media.matches)setMenu(false);};
+    media.addEventListener('change',changed);
+    return ()=>media.removeEventListener('change',changed);
+  },[]);
+  useEffect(()=>{
+    if(!mobile||!menu)return;
+    menuClose.current?.focus({preventScroll:true});
+    const onKey=(event:KeyboardEvent)=>{
+      if(event.key==='Escape'){event.preventDefault();setMenu(false);menuToggle.current?.focus({preventScroll:true});}
+    };
+    document.addEventListener('keydown',onKey);
+    return ()=>document.removeEventListener('keydown',onKey);
+  },[mobile,menu]);
 
   useEffect(() => {
     const changed = () => { setUrl(route()); setMenu(false); window.scrollTo(0, 0); };
@@ -127,22 +148,22 @@ function App() {
   const nav = (item: typeof primary[number]) => <a key={item.page} href={'#' + item.page} className={'nav-link' + (marked(item.page) ? ' current' : '')} aria-current={marked(item.page) ? 'page' : undefined} onClick={() => setMenu(false)}><item.icon size={20}/><span>{item.title}</span></a>;
   return <div className={'app-shell' + (live && page !== 'live' ? ' has-live' : '')}>
     <a className="skip-link" href="#app-content" onClick={event => { event.preventDefault(); document.getElementById('app-content')?.focus(); }}>К содержанию</a>
-    <aside className={'sidebar' + (menu ? ' open' : '')} aria-label="Разделы приложения">
-      <div className="side-top"><a href="#home" aria-label="MAKAK FIT, главная" onClick={() => setMenu(false)}><Brand/></a><button type="button" className="icon-btn menu-close" aria-label="Закрыть меню" onClick={() => setMenu(false)}><X size={21}/></button></div>
+    <aside id="app-sidebar" className={'sidebar' + (menu ? ' open' : '')} inert={mobile&&!menu} aria-hidden={mobile&&!menu?true:undefined} aria-label="Разделы приложения">
+      <div className="side-top"><a href="#home" aria-label="MAKAK FIT, главная" onClick={() => setMenu(false)}><Brand/></a><button type="button" ref={menuClose} className="icon-btn menu-close" aria-label="Закрыть меню" onClick={() => {setMenu(false);menuToggle.current?.focus({preventScroll:true});}}><X size={21}/></button></div>
       <nav aria-label="Основное меню" className="side-nav">{primary.map(nav)}</nav>
       <nav aria-label="Другие разделы" className="side-nav secondary"><p className="eyebrow">ДНЕВНИК И ДАННЫЕ</p>{secondary.map(nav)}</nav>
       <div className="side-footer"><span className="signal"/> Хранение на устройстве</div>
     </aside>
-    {menu && <button className="menu-overlay" aria-label="Закрыть боковое меню" onClick={() => setMenu(false)}/>}
+    <button className={'menu-overlay'+(menu?' open':'')} tabIndex={-1} aria-hidden={!menu} aria-label="Закрыть боковое меню" onClick={() => {setMenu(false);menuToggle.current?.focus({preventScroll:true});}}/>
     <div className="workspace">
-      <header className="topbar"><div className="top-brand"><button type="button" className="icon-btn menu-toggle" aria-label="Открыть меню" aria-expanded={menu} onClick={() => setMenu(!menu)}><Menu size={23}/></button><a href="#home"><Brand/></a></div>
+      <header className="topbar"><div className="top-brand"><button type="button" ref={menuToggle} className="icon-btn menu-toggle" aria-label="Открыть меню" aria-controls="app-sidebar" aria-expanded={menu} onClick={() => setMenu(!menu)}><Menu size={23}/></button><a href="#home"><Brand/></a></div>
         <span className="app-kicker">FITNESS <span>&amp;</span> RECOVERY</span>
         <div className="row top-actions"><button className="icon-btn" aria-label="Напоминания" onClick={() => navigate('reminders')}><Bell size={20}/></button><button className="top-avatar" aria-label="Профиль" onClick={() => navigate('profile')}><img src={art(profile.avatar ?? profile.interface)} alt=""/></button></div>
       </header>
       <main id="app-content" tabIndex={-1} className="app-content">
         {error && <div className="panel row between" role="alert">{error}<button className="btn" onClick={() => void retryStore()}>Повторить</button></div>}
         {applyUpdate && <div className="panel row between"><span>Доступно обновление MAKAK FIT</span><button className="btn" disabled={!!live} onClick={applyUpdate}>Обновить</button></div>}
-        <div className="route-surface" key={workoutPages.has(page) ? 'workouts' : journalPages.has(page) ? 'journals' : page}><RouteBoundary resetKey={url} home={()=>navigate('home')}><Suspense fallback={<Loading/>}>
+        <div ref={surface} className="route-surface" key={workoutPages.has(page) ? 'workouts' : journalPages.has(page) ? 'journals' : page}><RouteBoundary resetKey={url} home={()=>navigate('home')}><Suspense fallback={<Loading/>}>
           {page === 'home' ? <Dashboard profile={profile} settings={settings} navigate={navigate} active={!!live}/>
             : workoutPages.has(page) ? <Workouts page={page} navigate={navigate}/>
             : journalPages.has(page) ? <Journals key={date ?? page} page={page} navigate={navigate} date={date}/>

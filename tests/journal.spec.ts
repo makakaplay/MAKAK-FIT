@@ -36,6 +36,16 @@ test('female profile, all themes, offline journals and planning', async ({ conte
   await page.getByRole('button',{name:'Исходное',exact:true}).click();
   await expect(page.getByLabel('Положение движения')).toHaveValue('0');
   await page.getByLabel('Скорость').selectOption('0.5');
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await expect(page.getByRole('button',{name:'Воспроизвести',exact:true})).toBeDisabled();
+  await page.getByRole('button',{name:'Конечное',exact:true}).click();
+  await expect(page.getByLabel('Положение движения')).toHaveValue('100');
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await expect(page.getByRole('button',{name:'Воспроизвести',exact:true})).toBeEnabled();
+  await page.goto('./#settings');
+  await page.getByLabel('Динамика интерфейса').selectOption('minimal');
+  await expect(page.locator('html')).toHaveAttribute('data-motion-style','minimal');
+  await page.getByLabel('Динамика интерфейса').selectOption('smooth');
   await page.goto('./#nutrition');
   await page.getByRole('button', { name: 'Добавить еду', exact: true }).click();
   await page.getByLabel('Поиск по продуктам, рецептам и штрихкодам').fill('яблоко');

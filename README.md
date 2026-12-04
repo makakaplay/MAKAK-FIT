@@ -1,4 +1,6 @@
-# MAKAK FIT 2.1 · Exercise Animation
+# MAKAK FIT 2.2 · Motion Design
+
+[Motion design: behavior and QA](MOTION_2.2.md).
 
 [Exercise Animation: coverage and limitations](MOTION_2.1.md).
 

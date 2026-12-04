@@ -27,7 +27,7 @@ export type Profile = Row & {
 export type Settings = Row & {
   theme: Theme; autoTheme?: boolean; customAccent?: string; glow?: number; animation?: boolean;
   dashboard?: string[]; hidden?: string[]; reminders?: boolean;
-  compactLive?: boolean; haptics?: boolean; quickActions?: boolean; lockAfterBackground?: boolean;
+  compactLive?: boolean; haptics?: boolean; quickActions?: boolean; lockAfterBackground?: boolean; motionStyle?: 'smooth' | 'minimal';
 };
 export const defaultSettings: Settings = { id: 'local', theme: 'Neon', animation: true, glow: 65 };
 const weekdays = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'];
@@ -43,10 +43,21 @@ export function art(name: string) {
 export function useTheme(settings: Settings) {
   useEffect(() => {
     const media = matchMedia('(prefers-color-scheme: light)');
+    let timer:number|undefined;
+    const root=document.documentElement;
     const apply = () => {
       const current = settings.autoTheme && media.matches ? 'Arctic' : settings.theme;
-      document.documentElement.dataset.theme = current;
-      document.documentElement.dataset.motion = settings.animation === false ? 'off' : 'on';
+      const previous=root.dataset.theme;
+      // Do not blend light and dark text/backgrounds: it can reduce contrast.
+      const sameScheme=previous!==undefined&&(previous==='Arctic')===(current==='Arctic');
+      window.clearTimeout(timer);
+      if(previous!==current&&sameScheme&&settings.animation!==false&&settings.motionStyle!=='minimal'&&!matchMedia('(prefers-reduced-motion: reduce)').matches){
+        root.dataset.themeChanging='true';
+        timer=window.setTimeout(()=>delete root.dataset.themeChanging,280);
+      }else delete root.dataset.themeChanging;
+      root.dataset.theme=current;
+      root.dataset.motion = settings.animation === false ? 'off' : 'on';
+      root.dataset.motionStyle = settings.motionStyle ?? 'smooth';
       if (current === 'Custom') {
         const palette = customPalette(settings.customAccent ?? '#C4B5FD');
         document.documentElement.style.setProperty('--accent', palette.accent);
@@ -61,8 +72,8 @@ export function useTheme(settings: Settings) {
     };
     apply();
     media.addEventListener('change', apply);
-    return () => media.removeEventListener('change', apply);
-  }, [settings.animation, settings.autoTheme, settings.customAccent, settings.glow, settings.theme]);
+    return () => {media.removeEventListener('change', apply);window.clearTimeout(timer);delete root.dataset.themeChanging;};
+  }, [settings.animation, settings.autoTheme, settings.customAccent, settings.glow, settings.theme,settings.motionStyle]);
 }
 
 type UpdateProfile = (patch: Partial<Profile>) => void;
@@ -121,6 +132,7 @@ export function ThemeOptions({ settings, change, extended = false }: { settings:
     {extended && <div className="form-grid">
       <label className="check"><input type="checkbox" checked={!!settings.autoTheme} onChange={e => change({ autoTheme: e.target.checked })}/> Светлая тема по настройке системы</label>
       <label className="check"><input type="checkbox" checked={settings.animation !== false} onChange={e => change({ animation: e.target.checked })}/> Анимации</label>
+      <label className="field">Динамика интерфейса<select disabled={settings.animation===false} value={settings.motionStyle??'smooth'} onChange={e=>change({motionStyle:e.target.value==='minimal'?'minimal':'smooth'})}><option value="smooth">Плавная</option><option value="minimal">Минимальная</option></select><span className="muted">Системное ограничение движения имеет приоритет.</span></label>
       <label className="field">Интенсивность свечения<input type="range" min="0" max="100" value={settings.glow ?? 65} onChange={e => change({ glow: e.target.valueAsNumber })}/></label>
       <label className="field">Пользовательский акцент<input aria-label="Пользовательский акцент" type="color" value={settings.customAccent ?? '#C4B5FD'} onChange={e => change({ customAccent: e.target.value, theme: 'Custom', autoTheme: false })}/><span className="muted">Слишком тёмный акцент автоматически осветляется для читаемости.</span></label>
       <label className="check"><input type="checkbox" checked={settings.quickActions !== false} onChange={e => change({ quickActions: e.target.checked })}/> Быстрые действия на главной</label>

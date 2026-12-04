@@ -11,6 +11,7 @@ import { PlateCalculator, setLabel } from './ProPanels'
 import { useExercises } from './Library'
 import { ExerciseMotion } from './ExerciseMotion'
 import { hasDemo } from './motion'
+import { restFraction } from '../uiMotion'
 
 interface LiveProps {
   entry: WorkoutRow
@@ -324,7 +325,7 @@ export function Live({ entry, history, saved, canceled }: LiveProps) {
           <div><h2>Отдых</h2><p className="muted">{activeRestEnd && left === 0 ? 'Интервал завершён' : workout.rest?.remaining ? 'На паузе' : 'Между подходами'}</p></div>
           <div className="workout-rest-readout" aria-label="Осталось времени отдыха">{duration(left)}</div>
         </div>
-        {workout.rest && <div className="rest-track" aria-hidden="true"><span style={{ width: Math.min(100, Math.max(0, left / Math.max(1, workout.rest.total) * 100)) + '%' }}/></div>}
+        {workout.rest && <div className="rest-track" aria-hidden="true"><span style={{ transform: 'scaleX('+restFraction(workout.rest.total,workout.rest.endsAt,workout.rest.remaining,now)+')' }}/></div>}
         <div className="row workout-actions">
           {[30, 60, 90, 120].map((seconds) => <button className="btn" key={seconds} onClick={() => beginRest(seconds)}>{seconds} с</button>)}
           <button className="btn" disabled={!left} onClick={() => {

@@ -1,6 +1,7 @@
 import { useEffect,useId,useRef,useState } from 'react';
 import { getDemo,samplePose,type Demo,type Point,type Pose } from './motion';
 import { useProfile,useSettings } from '../profile';
+import { useMotionAllowed } from '../uiMotion';
 
 const plus=(p:Point,x:number,y:number):Point=>[p[0]+x,p[1]+y];
 const mid=(a:Point,b:Point,t:number):Point=>[a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t];
@@ -82,7 +83,7 @@ export function ExerciseMotion({exerciseId}:{exerciseId:string}){
   const [visible,setVisible]=useState(true);
   const clock=useRef(0);
   const host=useRef<HTMLDivElement>(null);
-  const reduced=settings.animation===false;
+  const reduced=!useMotionAllowed(settings.animation!==false);
   useEffect(()=>{
     const onVisibility=()=>{if(document.hidden)setPlaying(false);};
     document.addEventListener('visibilitychange',onVisibility);
@@ -114,7 +115,7 @@ export function ExerciseMotion({exerciseId}:{exerciseId:string}){
         <label className="field motion-speed">Скорость<select value={speed} onChange={e=>setSpeed(Number(e.target.value))}><option value={.5}>0,5×</option><option value={1}>1×</option><option value={1.5}>1,5×</option></select></label>
       </div>
       <label className="field">Положение движения<input type="range" min={0} max={100} step={1} value={Math.round(position*100)} onChange={e=>seek(Number(e.target.value)/100)}/></label>
-      {reduced&&<small className="muted">Анимации отключены в настройках. Можно изучать положения вручную.</small>}
+      {reduced&&<small className="muted">Анимации отключены в приложении или системе. Можно изучать положения вручную.</small>}
     </>}
     <div className="motion-legend row">
       <label className="check"><input type="checkbox" checked={muscles} onChange={e=>setMuscles(e.target.checked)}/> Мышцы</label>
