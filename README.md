@@ -1,4 +1,6 @@
-# MAKAK FIT 2.6 · Body & Progress
+# MAKAK FIT 2.7 · Wearable Ecosystem
+
+[Wearable Ecosystem: supported workflows and limitations](WEARABLE_2.7.md).
 
 [Body & Progress: behavior and limitations](PROGRESS_2.6.md).
 

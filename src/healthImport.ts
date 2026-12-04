@@ -34,7 +34,7 @@ export function parseTable(input:string):string[][] {
   const finish=()=>{push();if(row.some(v=>v.trim()))rows.push(row);row=[];if(rows.length>50001)throw new Error('Не более 50 000 строк за импорт.')};
   for(let i=0;i<text.length;i++){
     const c=text[i];
-    if(quoted){if(c==='"'){if(text[i+1]==='"'){field+='"';i++}else{quoted=false;closed=true}}else field+=c;continue}
+    if(quoted){if(c==='"'){if(text[i+1]==='"'){field+='"';i++}else{quoted=false;closed=true}}else field+=c;if(field.length>4096)throw new Error('Поле CSV слишком длинное.');continue}
     if(c===delimiter){push();continue}
     if(c==='\n'||c==='\r'){if(c==='\r'&&text[i+1]==='\n')i++;finish();continue}
     if(closed)throw new Error('Некорректные кавычки CSV.');
@@ -85,11 +85,18 @@ async function fingerprint(text:string) {
   const hash=await crypto.subtle.digest('SHA-256',bytes);
   return Array.from(new Uint8Array(hash),n=>n.toString(16).padStart(2,'0')).join('');
 }
+export function cleanAppleXml(text:string){
+  if(/<!ENTITY/i.test(text))throw new Error('XML с объявлениями сущностей не поддерживается.');
+  // The prefix must stop at the first closing angle bracket or subset.
+  // Never consume the document after a simple DOCTYPE.
+  const cleaned=text.replace(/<!DOCTYPE[^<>[\]]*(?:\[[\s\S]*?\]\s*)?>/i,'');
+  if(/<!DOCTYPE/i.test(cleaned))throw new Error('Неподдерживаемое объявление XML.');
+  return cleaned;
+}
 export async function appleXmlHealth(text:string,from:string,to:string,keys:string[]) {
   // Apple exports include a DOCTYPE. Strip the declaration before parsing,
   // reject entity declarations; never insert imported markup into the DOM.
-  if(/<!ENTITY/i.test(text))throw new Error('XML с объявлениями сущностей не поддерживается.');
-  const cleaned=text.replace(/<!DOCTYPE[^[]*(?:\[[\s\S]*?\]\s*)?>/i,'');
+  const cleaned=cleanAppleXml(text);
   const doc=new DOMParser().parseFromString(cleaned,'application/xml');
   if(doc.querySelector('parsererror')||doc.documentElement.localName!=='HealthData')throw new Error('Ожидался export.xml из Apple Health.');
   const selected=new Set(keys), records:HealthRecord[]=[];

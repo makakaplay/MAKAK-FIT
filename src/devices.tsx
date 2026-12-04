@@ -1,7 +1,9 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { WearableCsvImport } from './WearableCsvImport';
+import { sourceOverview } from './wearableCsv';
 import { Capacitor, registerPlugin } from '@capacitor/core';
 import { Activity, ChevronRight, Download, Heart, Link, RefreshCw, Smartphone, Unlink } from 'lucide-react';
-import { deleteRecord, exportRecords, today, useCollection, writeRecords, type Row } from './store';
+import { deleteRecord, exportRecords, importRecords, today, useCollection, writeRecords, type Row } from './store';
 import { appleXmlHealth, csvHealth, jsonHealth, normalizeHealth, reviewHealth, type HealthSample } from './healthImport';
 
 export type HealthRecord = Row & {
@@ -42,6 +44,8 @@ export function Devices() {
   const [categories, setCategories] = useState<string[]>(['steps', 'sleep', 'workout']);
   const [status, setStatus] = useState('');
   const [busy, setBusy] = useState(false);
+  const operationGuard=useRef(false);
+  const overview=useMemo(()=>sourceOverview(health),[health]);
   const [file, setFile] = useState<File | null>(null);
   const [response, setResponse] = useState<ReturnType<typeof reviewHealth> & { skipped: number } | null>(null);
   const [fileSource, setFileSource] = useState('file');
@@ -64,6 +68,7 @@ export function Devices() {
   }, []);
   const available = !!nativeId && state?.status === 'available';
   const selected = categories.filter(key => state?.categories?.includes(key));
+  const readable = nativeId==='android'&&state?.allowed ? selected.filter(key=>state.allowed!.includes(key)):selected;
   const sources = [...new Set(health.map(row=>row.source))].sort();
   const sourceNames:Record<string,string> = {apple:'Apple Health',android:'Health Connect',file:'CSV / JSON', 'apple-export':'Apple Health XML','mi-file':'Mi Fitness · файл','huawei-file':'Huawei Health · файл','scale-file':'Весы · файл'};
   const sorted = health.filter(row => (filter === 'all' || filter === row.key) && (sourceFilter==='all'||sourceFilter===row.source)).sort((a, b) => b.start.localeCompare(a.start));
@@ -72,24 +77,24 @@ export function Devices() {
   const targets=health.filter(row=>purgeSource==='all'||row.source===purgeSource);
   const fileKeys=categories.filter(key=>Object.hasOwn(categoryNames,key));
   const perform = (operation: () => Promise<void>) => {
-    if (busy) return;
+    if (operationGuard.current) return;
+    operationGuard.current=true;
     setStatus('');
     setBusy(true);
-    void operation().catch((reason: unknown) => setStatus(reason instanceof Error ? reason.message : 'Операцию выполнить не удалось.')).finally(() => setBusy(false));
+    void operation().catch((reason: unknown) => setStatus(reason instanceof Error ? reason.message : 'Операцию выполнить не удалось.')).finally(() => {operationGuard.current=false;setBusy(false)});
   };
   const sync = () => perform(async () => {
     const start = new Date();
     start.setDate(start.getDate() - period);
-    const result = await bridge.read({ categories: selected, start: start.toISOString(), end: new Date().toISOString() });
+    if(!readable.length)throw Error('Нет выбранных доступных категорий. Запросите разрешения.');
+    const result = await bridge.read({ categories: readable, start: start.toISOString(), end: new Date().toISOString() });
     const valid:HealthRecord[] = [];
     let invalid=0;
     for(const row of result.records){try{valid.push(normalizeHealth(nativeId,row))}catch{invalid++}}
-    const current=((await exportRecords()).healthRecords??[]) as HealthRecord[];
-    const review=reviewHealth(current,valid);
-    await writeRecords([
-      ...review.rows.map(row => ({ collection: 'healthRecords', row })),
-      { collection: 'deviceConnections', row: { id: nativeId, lastSync: new Date().toISOString(), categories: selected } as DeviceConnection },
-    ]);
+    const snapshot=await exportRecords();
+    const review=reviewHealth((snapshot.healthRecords??[]) as HealthRecord[],valid);
+    const connection:DeviceConnection={id:nativeId,lastSync:new Date().toISOString(),categories:readable};
+    await importRecords({healthRecords:JSON.parse(JSON.stringify(review.rows)),deviceConnections:[connection]},'update',snapshot);
     setStatus('Новых: '+review.rows.length+' · повторов: '+review.duplicates+' · конфликтов ID: '+review.conflicts+' · некорректных: '+invalid+'. '+(!valid.length?'Проверьте разрешения и наличие данных в источнике.':''));
   });
   const previewFile = (event: FormEvent) => {
@@ -114,6 +119,7 @@ export function Devices() {
     <section className="panel stack"><h2>Центр синхронизации</h2><p>{health.length} записей · {sources.length} источников.</p>
       {sources.map(source=><div className="row between" key={source}><span>{sourceNames[source]??source}</span><strong>{health.filter(row=>row.source===source).length}</strong></div>)}
       <p className="muted">Последняя синхронизация означает завершение запроса, не наличие всех разрешений. Автоматический фоновый обмен не включён.</p>
+      <details><summary>Диагностика источников ({overview.length})</summary><div className="stack">{overview.map(g=><div className="journey-inset stack" key={JSON.stringify([g.source,g.origin])}><strong>{sourceNames[g.source]??g.source}{g.origin?' · '+g.origin:''}</strong><p>{g.count} записей · {g.keys.size} категорий</p><small className="muted">Последний интервал: {g.last.slice(0,10)} (UTC)</small><small className="muted">{[...g.keys].map(k=>categoryNames[k]??k).join(', ')}</small></div>)}</div></details>
     </section>
     <div className="stack">{providers.map(provider => {
       const connected = connections.find(row => row.id === provider.id);
@@ -126,7 +132,9 @@ export function Devices() {
         {expanded === provider.id && <>
           <p className="muted">{provider.description}</p>
           {provider.id==='watch'&&<p>На iPhone проверьте, что тренировки и сон часов появляются в Apple Health, затем откройте Apple Health выше и запросите нужные категории. На web доступен экспорт XML.</p>}
-          {provider.id==='xiaomi'&&<p>В Mi Fitness проверьте настройки передачи в системное приложение здоровья. Затем запросите разрешения в MAKAK FIT. Если передачи нет, используйте преобразованный файл.</p>}
+          {provider.id==='xiaomi'&&<p>На iPhone: Mi Fitness → Профиль → Сторонние данные → Здоровье, выберите категории. На Android проверьте наличие поддерживаемого системного обмена в вашей версии. Если передачи нет, используйте CSV.</p>}
+          {provider.id==='huawei'&&<p>Huawei Health Kit требует регистрации разработчика, одобрения доступа к нужным данным и разрешения пользователя. Прямой HMS-доступ в этой сборке не включён. Для CSV доступен мастер сопоставления ниже.</p>}
+          {provider.id==='android'&&<p className="muted">Без дополнительного разрешения истории Health Connect ограничивает чтение старых данных. Эта сборка не запрашивает фоновый доступ.</p>}
           {['watch','xiaomi','huawei','scales'].includes(provider.id)&&<button type="button" className="btn align-start" onClick={()=>{setFileSource(provider.id==='xiaomi'?'mi-file':provider.id==='huawei'?'huawei-file':provider.id==='scales'?'scale-file':'file');setResponse(null);document.getElementById('health-import')?.scrollIntoView({block:'start'});}}>Перейти к импорту файла</button>}
           {isNative && available ? <>
             <div className="pill-list">{state.categories?.map(key => <label className="check chip" key={key}><input type="checkbox" checked={categories.includes(key)} onChange={e => setCategories(e.target.checked ? [...categories, key] : categories.filter(item => item !== key))}/>{categoryNames[key] ?? key}</label>)}</div>
@@ -135,7 +143,7 @@ export function Devices() {
             <div className="row">
               <button className="btn" disabled={busy || !selected.length} onClick={() => perform(async () => { const result = await bridge.authorize({ categories: selected }); setState(result); if (result.allowed?.length) setStatus('Доступ разрешён для выбранных в системе категорий.'); else setStatus('Запрос обработан. Доступные записи можно проверить синхронизацией.'); })}><Link size={16}/> Запросить доступ</button>
               <label className="field">Период<select value={period} onChange={e => setPeriod(Number(e.target.value))}><option value={7}>7 дней</option><option value={30}>30 дней</option></select></label>
-              <button className="btn primary" disabled={busy || !selected.length} onClick={sync}><RefreshCw size={17}/> Синхронизировать</button>
+              <button className="btn primary" disabled={busy || !readable.length} onClick={sync}><RefreshCw size={17}/> Синхронизировать</button>
               <button className="btn" disabled={busy} onClick={() => perform(async () => { await bridge.disconnect(); await deleteRecord('deviceConnections', provider.id); setState(await bridge.status()); setStatus(provider.id === 'apple' ? 'Управляйте доступом в настройках «Здоровья».' : 'Управляйте доступом в открывшихся настройках Android.'); })}><Unlink size={16}/> Управлять доступом</button>
             </div>
           </> : <p className="muted">{isNative && state?.status === 'upgrade' ? 'Обновите Health Connect в настройках Android.' : provider.id === 'apple' || provider.id === 'android' ? 'На этой платформе доступен ручной дневник и импорт CSV.' : 'Проверьте доступность передачи данных в приложении вашего устройства.'}</p>}
@@ -158,13 +166,14 @@ export function Devices() {
         <p className="muted">Существующие записи не заменяются. Совпадения из разных источников не объединяются автоматически.</p>
         {Object.entries(response.rows.reduce<Record<string,number>>((map,row)=>({...map,[row.key]:(map[row.key]??0)+1}),{})).map(([key,count])=><div className="row between" key={key}><span>{categoryNames[key]}</span><strong>{count}</strong></div>)}
         <button className="btn primary align-start" disabled={busy||!response.rows.length} onClick={()=>perform(async()=>{
-          const current=((await exportRecords()).healthRecords??[]) as HealthRecord[];
-          const fresh=reviewHealth(current,response.rows);
-          await writeRecords(fresh.rows.map(row=>({collection:'healthRecords',row})));
+          const snapshot=await exportRecords();
+          const fresh=reviewHealth((snapshot.healthRecords??[]) as HealthRecord[],response.rows);
+          if(fresh.rows.length)await importRecords({healthRecords:JSON.parse(JSON.stringify(fresh.rows))},'update',snapshot);
           setResponse(null);setStatus('Сохранено новых записей: '+fresh.rows.length+'.');
         })}>Сохранить записи</button>
       </div>}
     </section>
+    <WearableCsvImport/>
     <section className="panel stack"><h2>Весы и замеры</h2>
       <p className="muted">Записи веса с устройств остаются в источнике и не изменяют вручную внесённые замеры. Их можно просмотреть по категории «Вес».</p>
       {weight&&<p>Последняя запись веса · {dayFormat.format(new Date(weight.start))} · {sourceNames[weight.source]??weight.source}.</p>}
