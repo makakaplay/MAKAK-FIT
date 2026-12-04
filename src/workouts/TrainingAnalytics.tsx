@@ -1,9 +1,10 @@
 import { useMemo, useState } from 'react'
 import { today } from '../store'
+import { offerDownload } from '../backup/download'
 import { useProfile } from '../profile'
 import type { Exercise } from './catalog'
 import { exerciseCatalog } from './catalog'
-import { activeSeconds, computeRecords, duration, externalVolume, recordLabels } from './engine'
+import { activeSeconds, computeRecords, duration, externalVolume, recordLabels, sessionTotals, sideLabels } from './engine'
 import type { WorkoutRow } from './engine'
 import { ExerciseProgress, setKinds, setLabel } from './ProPanels'
 
@@ -19,7 +20,9 @@ function usePeriod(defaultDays: string) {
   const upper = period === 'custom' ? to : period === 'all' ? '9999-12-31' : today()
   const controls = <div className="grid workout-form-grid">
     <label className="field">Период<select value={period} onChange={event => setPeriod(event.target.value)}>
-      <option value="7">7 дней</option><option value="30">30 дней</option><option value="all">Всё время</option><option value="custom">Свой период</option>
+      <option value="1">Сегодня</option><option value="7">7 дней</option><option value="14">14 дней</option><option value="30">30 дней</option>
+      <option value="90">90 дней</option><option value="180">180 дней</option><option value="365">Год</option>
+      <option value="all">Всё время</option><option value="custom">Свой период</option>
     </select></label>
     {period === 'custom' && <>
       <label className="field">С даты<input type="date" value={from} max={to || undefined} onChange={event => setFrom(event.target.value)}/></label>
@@ -46,7 +49,7 @@ export function ExerciseHistory({ exercise, history, openWorkout }: { exercise: 
     <ExerciseProgress history={sessions} exerciseId={exercise.id} mode={exercise.mode}/>
     {records.length > 0 && <details>
       <summary>Лучшие результаты за период</summary>
-      <ul>{records.map(record => <li key={record.id}>{recordLabels[record.kind][0]} · {num(record.value)} {recordLabels[record.kind][1]}</li>)}</ul>
+      <ul>{records.map(record => <li key={record.id}>{recordLabels[record.kind][0]} · {num(record.value)} {recordLabels[record.kind][1]}{record.side && record.side !== 'both' && ' · ' + sideLabels[record.side]}</li>)}</ul>
     </details>}
     {sessions.length === 0 && <p className="empty">В этом периоде нет завершённых подходов.</p>}
     {sessions.slice(0, limit).map(row => <article className="stack workout-list-row" key={row.id}>
@@ -66,32 +69,46 @@ export function ExerciseHistory({ exercise, history, openWorkout }: { exercise: 
 
 const catalog = new Map(exerciseCatalog.map(item => [item.id, item]))
 export function trainingStats(rows: readonly WorkoutRow[]) {
-  const totals = { sessions: rows.length, seconds: 0, sets: 0, reps: 0, volume: 0 }
-  const groups = new Map<string, { sets: number; volume: number; exercises: Map<string, { name: string; sets: number }> }>()
+  const totals = { sessions: rows.length, seconds: 0, timed: 0, exercises: 0, sets: 0, warmup: 0, drop: 0, reps: 0, volume: 0, totalVolume: 0, underLoad: 0, addedVolume: 0 }
+  const groups = new Map<string, { sets: number; volume: number; last: string; dates: Set<string>; exercises: Map<string, { name: string; sets: number }> }>()
   const secondary = new Map<string, number>()
+  const dates = new Set<string>()
   for (const row of rows) {
-    totals.seconds += activeSeconds(row.data, row.data.endedAt ?? row.data.startedAt)
+    const summary = sessionTotals(row.data, false)
+    if (summary.completed) dates.add(row.date)
+    if (row.data.endedAt !== undefined && !row.data.durationUnknown) {
+      totals.timed += 1
+      totals.seconds += activeSeconds(row.data, row.data.endedAt)
+    }
+    totals.exercises += summary.exercises
+    totals.sets += summary.work + summary.drop
+    totals.warmup += summary.warmup
+    totals.drop += summary.drop
+    totals.reps += summary.workingReps
+    totals.volume += summary.volume
+    totals.totalVolume += summary.totalVolume
+    totals.underLoad += summary.underLoad
+    totals.addedVolume += summary.addedVolume
     for (const item of row.data.exercises) {
       const completed = item.sets.filter(set => set.doneAt !== undefined && set.kind !== 'warmup')
       if (!completed.length) continue
-      const group = groups.get(item.muscle) ?? { sets: 0, volume: 0, exercises: new Map() }
+      const group = groups.get(item.muscle) ?? { sets: 0, volume: 0, last: row.date, dates: new Set(), exercises: new Map() }
       const exercise = group.exercises.get(item.exerciseId) ?? { name: item.name, sets: 0 }
       for (const set of completed) {
         const volume = externalVolume(item.mode, set)
         group.volume += volume
-        totals.volume += volume
-        if (['weight', 'body', 'assisted'].includes(item.mode)) totals.reps += set.reps ?? 0
       }
       group.sets += completed.length
       exercise.sets += completed.length
-      totals.sets += completed.length
+      group.dates.add(row.date)
+      if (row.date > group.last) group.last = row.date
       group.exercises.set(item.exerciseId, exercise)
       groups.set(item.muscle, group)
       const other = new Set((catalog.get(item.exerciseId)?.secondary ?? '').split(',').map(name => name.trim()).filter(name => name && name !== item.muscle))
       for (const name of other) secondary.set(name, (secondary.get(name) ?? 0) + completed.length)
     }
   }
-  return { ...totals, groups, secondary }
+  return { ...totals, groups, secondary, trainingDays: dates.size }
 }
 
 const muscleMarkers = [
@@ -100,11 +117,22 @@ const muscleMarkers = [
   { label: 'Пресс', x: 49, y: 53 }, { label: 'Ягодицы', x: 66, y: 65 },
   { label: 'Квадрицепсы', x: 36, y: 71 }, { label: 'Икры', x: 65, y: 86 },
 ] as const
+const rearMarkers = [
+  { label: 'Трапеции', x: 50, y: 29 }, { label: 'Плечи', x: 28, y: 30 },
+  { label: 'Спина', x: 51, y: 39 }, { label: 'Широчайшие', x: 61, y: 43 },
+  { label: 'Трицепс', x: 77, y: 45 }, { label: 'Поясница', x: 50, y: 54 },
+  { label: 'Ягодицы', x: 55, y: 63 }, { label: 'Бицепс бедра', x: 64, y: 74 }, { label: 'Икры', x: 34, y: 86 },
+] as const
 
 function MuscleMap({ current, onChange, groups }: {
   current: string; onChange: (name: string) => void; groups: ReturnType<typeof trainingStats>['groups']
 }) {
-  return <div className="training-muscle-map" aria-label="Схема мышечных групп макаки">
+  const [back, setBack] = useState(false)
+  return <div className="stack">
+    <label className="field">Сторона тела<select value={back ? 'back' : 'front'} onChange={event => setBack(event.target.value === 'back')}>
+      <option value="front">Спереди</option><option value="back">Со спины</option>
+    </select></label>
+    <div className="training-muscle-map" aria-label={back ? 'Мышцы со спины' : 'Мышцы спереди'}>
     <svg viewBox="0 0 160 235" aria-hidden="true">
       <g fill="none" stroke="var(--line)" strokeLinecap="round" strokeLinejoin="round">
         <path d="M92 146 C144 159 149 130 134 121" strokeWidth="9"/>
@@ -116,19 +144,22 @@ function MuscleMap({ current, onChange, groups }: {
         <circle cx="58" cy="33" r="10"/><circle cx="102" cy="33" r="10"/>
         <ellipse cx="80" cy="33" rx="25" ry="27"/>
       </g>
-      <ellipse cx="80" cy="43" rx="15" ry="12" fill="var(--muted)" opacity=".75"/>
-      <g fill="var(--text)"><circle cx="71" cy="30" r="2"/><circle cx="89" cy="30" r="2"/></g>
+      {!back && <><ellipse cx="80" cy="43" rx="15" ry="12" fill="var(--muted)" opacity=".75"/>
+        <g fill="var(--text)"><circle cx="71" cy="30" r="2"/><circle cx="89" cy="30" r="2"/></g></>}
+      {back && <path d="M80 60 L80 130 M53 74 Q66 76 74 104 M107 74 Q94 76 86 104" fill="none" stroke="var(--line)" strokeWidth="2"/>}
     </svg>
-    {muscleMarkers.map(marker => <button type="button" className="muscle-map-marker" key={marker.label}
+    {(back ? rearMarkers : muscleMarkers).map(marker => <button type="button" className="muscle-map-marker" key={marker.label}
       aria-label={'На схеме · ' + marker.label} aria-pressed={marker.label === current}
       disabled={!groups.has(marker.label)} title={marker.label} style={{ left: marker.x + '%', top: marker.y + '%' }}
       onClick={() => onChange(marker.label)}/>)}
+    </div>
   </div>
 }
 
 export function TrainingAnalytics({ history }: { history: WorkoutRow[] }) {
   const { controls, lower, upper } = usePeriod('30')
   const [selectedMuscle, selectMuscle] = useState('')
+  const [status, setStatus] = useState('')
   const result = useMemo(() => trainingStats(history.filter(row => row.date >= lower && row.date <= upper)), [history, lower, upper])
   const previous = useMemo(() => {
     if (!lower || upper === '9999-12-31' || upper < lower) return undefined
@@ -140,18 +171,37 @@ export function TrainingAnalytics({ history }: { history: WorkoutRow[] }) {
   }, [history, lower, upper])
   const sorted = [...result.groups.entries()].sort(([, a], [, b]) => b.sets - a.sets)
   const active = result.groups.get(selectedMuscle)
+  async function exportStats() {
+    try {
+      const lines = [
+        ['С', 'По', 'Тренировки', 'Тренировочные дни', 'Упражнения', 'Рабочие и дроп-сеты', 'Разминка', 'Повторы', 'Рабочий тоннаж, кг', 'Тоннаж с разминкой, кг', 'Под нагрузкой, с'],
+        [lower, upper === '9999-12-31' ? '' : upper, result.sessions, result.trainingDays, result.exercises, result.sets, result.warmup,
+          result.reps, result.volume.toFixed(2), result.totalVolume.toFixed(2), result.underLoad],
+      ]
+      const download = await offerDownload(new TextEncoder().encode('\uFEFF' + lines.map(line => line.join(';')).join('\r\n')),
+        'MAKAK_FIT_Аналитика.csv', 'text/csv;charset=utf-8')
+      if (download.kind === 'web') setTimeout(() => URL.revokeObjectURL(download.href), 5000)
+    } catch { setStatus('Не удалось экспортировать статистику.') }
+  }
   return <section className="panel stack">
     <h1 className="workout-page-title">Силовая аналитика</h1>
     {controls}
+    <button type="button" className="btn align-start" onClick={() => void exportStats()}>Экспортировать аналитику CSV</button>
+    {status && <p role="status">{status}</p>}
     <div className="workout-metric-grid strength-metrics">
       <div><strong>{result.sessions}</strong><span>Тренировки</span></div>
-      <div><strong>{duration(result.seconds)}</strong><span>Длительность</span></div>
-      <div><strong>{result.sets}</strong><span>Рабочие подходы</span></div>
+      <div><strong>{result.timed ? duration(result.seconds) : '—'}</strong><span>Длительность с известным временем</span></div>
+      <div><strong>{result.sets}</strong><span>Рабочие подходы и дроп-сеты</span></div>
       <div><strong>{result.reps}</strong><span>Повторения</span></div>
       <div><strong>{num(result.volume)} кг</strong><span>Тоннаж</span></div>
     </div>
+    {result.sessions > 0 && <p className="muted">Дней с подходами {result.trainingDays} · Упражнения {result.exercises} · Разминка {result.warmup} · Дроп-сеты {result.drop}
+      {' · Тоннаж с разминкой ' + num(result.totalVolume) + ' кг'}
+      {result.addedVolume > 0 && ' · Отягощение для собственного веса ' + num(result.addedVolume) + ' кг'}
+      {result.underLoad > 0 && ' · Под нагрузкой ' + duration(result.underLoad)}</p>}
     {previous && <details><summary>Предыдущий период такой же длины</summary>
-      <p>{previous.sessions} тренировок · {duration(previous.seconds)} · {previous.sets} подходов · {previous.reps} повторений · {num(previous.volume)} кг</p>
+      {previous.sessions ? <p>{previous.sessions} тренировок{previous.timed > 0 && ' · ' + duration(previous.seconds)} · {previous.sets} подходов · {previous.reps} повторений · {num(previous.volume)} кг</p>
+        : <p className="muted">За предыдущий период нет тренировок.</p>}
     </details>}
     {result.sessions === 0 && <p className="empty">В этом периоде нет завершённых тренировок.</p>}
     <div className="training-muscles">
@@ -163,6 +213,8 @@ export function TrainingAnalytics({ history }: { history: WorkoutRow[] }) {
     </div>
     {active && <div className="stack" aria-live="polite">
       <h3>{selectedMuscle} · {num(active.volume)} кг</h3>
+      <p>Дней нагрузки {active.dates.size} · Последняя тренировка {active.last}
+        {previous?.groups.get(selectedMuscle) && ' · Подходы в прошлом периоде ' + previous.groups.get(selectedMuscle)?.sets}</p>
       <ul>{[...active.exercises].map(([id, item]) => <li key={id}>{item.name} · {item.sets} подх.</li>)}</ul>
     </div>}
     {result.secondary.size > 0 && <details><summary>Дополнительные мышцы</summary>

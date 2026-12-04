@@ -17,6 +17,9 @@
 
 | Изображение | Автор | Лицензия |
 | --- | --- | --- |
+| [Силовая рама](https://commons.wikimedia.org/wiki/File:Power_Rack.JPG) | Wissembourg | [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/) |
+| [Турник](https://commons.wikimedia.org/wiki/File:Pull-up_bar.JPG) | Santeri Viinamäki | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| [Гири](https://commons.wikimedia.org/wiki/File:Kettlebells_for_a_workout.jpg) | Lululemon Athletica | [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/) |
 | [Гантель на стойке](https://commons.wikimedia.org/wiki/File:Fitness_dumbbell_marked_with_a_green_logo_resting_on_a_gym_rack.jpg) | Shixart1985 | [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/) |
 | [Олимпийская штанга](https://commons.wikimedia.org/wiki/File:Olympic_barbell.jpg) | Tomáš Pilík | [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/) |
 | [Верхний блок](https://commons.wikimedia.org/wiki/File:Diverging_Lat_Pulldown_Machine.jpg) | Teddyhtsai | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |

@@ -74,9 +74,36 @@ export function coachAssessment(input: CoachInput) {
 }
 
 export function weightReference(history: WorkoutRow[], exerciseId: string, assessment: ReturnType<typeof coachAssessment>) {
-  const set = previousSets(history, exerciseId).filter(s => s.kind === 'work' && typeof s.kg === 'number' && Number.isFinite(s.kg) && s.kg >= 0 && Number.isInteger(s.reps) && (s.reps ?? 0) > 0).at(-1)
+  const weights = history.map(row => ({ ...row, data: { ...row.data, exercises: row.data.exercises.filter(item => item.mode === 'weight') } }))
+  const set = previousSets(weights, exerciseId).filter(s => s.kind === 'work' && typeof s.kg === 'number' && Number.isFinite(s.kg) && s.kg >= 0 && Number.isInteger(s.reps) && (s.reps ?? 0) > 0).at(-1)
   if (!set || assessment.returning || assessment.level !== 'steady' || !assessment.adult) return undefined
   return { kg: set.kg!, reps: set.reps!, note: 'Исторический рабочий подход, не назначение веса. Не повышайте вес автоматически.' }
+}
+export function progressionReference(history: WorkoutRow[], item: Program['exercises'][number], assessment: ReturnType<typeof coachAssessment>) {
+  const min = item.minReps, max = item.maxReps
+  if (!assessment.adult || assessment.returning || assessment.level !== 'steady' || !min || !max || min > max) return undefined
+  const dated = new Set<string>()
+  const recent = [...history].sort((a, b) => b.data.startedAt - a.data.startedAt).flatMap(row => {
+    if (dated.has(row.date)) return []
+    const exercises = row.data.exercises.filter(ex => ex.exerciseId === item.exerciseId && ex.mode === 'weight')
+    if (exercises.length !== 1) return []
+    const sets = exercises[0].sets.filter(set => set.kind === 'work' && (!set.side || set.side === 'both'))
+    if (sets.length !== item.sets || sets.some(set => set.doneAt === undefined || !set.kg || !set.reps)) return []
+    dated.add(row.date)
+    return [sets]
+  }).slice(0, 2)
+  const [last, before] = recent
+  const kg = last?.[0]?.kg
+  if (!kg || last.some(set => set.kg !== kg)) return undefined
+  const low = Math.min(...last.map(set => set.reps ?? 0))
+  const reserve = (set: (typeof last)[number]) => !set.failure && (set.rir !== undefined || set.rpe !== undefined)
+    && (set.rir === undefined || set.rir >= 2) && (set.rpe === undefined || set.rpe <= 8)
+  const step = Math.min(2.5, Math.floor(kg * 0.025 * 2) / 2)
+  if (step > 0 && kg + step <= 2000 && before && [...last, ...before].every(set => set.kg === kg && (set.reps ?? 0) >= max && reserve(set))) {
+    return { kg: kg + step, reps: min, sets: item.sets, reason: 'В двух тренировках все рабочие подходы достигли верхней границы с запасом. Если такой шаг доступен, можно начать с нижней границы повторов.' }
+  }
+  if (low >= min && low < max && last.every(reserve)) return { kg, reps: low + 1, sets: item.sets, reason: 'Сохраните вес. На последней тренировке в каждом рабочем подходе оставался запас.' }
+  return { kg, reps: Math.min(low, max), sets: item.sets, reason: 'Ориентир из последней сопоставимой тренировки. Данных для повышения пока недостаточно.' }
 }
 export function plateauObservations(history: WorkoutRow[]) {
   const ids = new Map<string,string>()

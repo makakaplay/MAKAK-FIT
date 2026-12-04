@@ -1,8 +1,17 @@
 import 'fake-indexeddb/auto';
 import { describe, expect, it } from 'vitest';
-import { deleteAllRecords, deleteRecord, exportRecords, importRecords, putRecord, today, writeRecords } from './store';
+import { deleteAllRecords, deleteRecord, exportRecords, importRecords, patchRecord, putRecord, today, writeRecords } from './store';
 
 describe('local database', () => {
+  it('initializes settings once and preserves simultaneous changes to different fields', async () => {
+    await deleteAllRecords();
+    const defaults = { id: 'local', theme: 'Neon', dashboardLayout: 'standard', textSize: 'large' };
+    await Promise.all([
+      patchRecord('settings', 'local', { dashboardLayout: 'wide' }, defaults),
+      patchRecord('settings', 'local', { textSize: 'normal' }, defaults),
+    ]);
+    expect((await exportRecords()).settings).toEqual([{ ...defaults, dashboardLayout: 'wide', textSize: 'normal' }]);
+  });
   it('stores, reads, removes, and atomically finishes a workout', async () => {
     await deleteAllRecords();
     const workout = { id: 'current', date: '2026-03-05', data: { title: 'Тренировка', startedAt: 300, pausedMs: 0, note: '', exercises: [] } };

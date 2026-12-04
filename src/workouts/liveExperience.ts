@@ -1,4 +1,4 @@
-import type { Mode,RestTimer,SetKind,Workout,WorkoutRow,WorkoutSet } from './engine';
+import type { Mode,RestTimer,SetKind,SetSide,Workout,WorkoutRow,WorkoutSet } from './engine';
 import { restSeconds } from './engine';
 export function nextExercise(workout:Workout,after?:string){
   const list=workout.exercises;
@@ -13,11 +13,12 @@ export function editRest(rest:RestTimer|undefined,delta:number,now:number):RestT
   const left=Math.max(0,Math.min(900,before+delta));
   const elapsed=Math.max(0,rest.total-before);
   const total=Math.max(1,Math.min(900,elapsed+left));
-  return rest.endsAt===undefined?{total,remaining:left}:{total,endsAt:now+left*1000};
+  return rest.endsAt===undefined?{...rest,total,remaining:left}:{...rest,total,endsAt:now+left*1000};
 }
 export function toggleRest(rest:RestTimer|undefined,now:number):RestTimer|undefined{
   if(!rest||!restSeconds(rest,now))return rest;
-  return rest.endsAt===undefined?{total:rest.total,endsAt:now+(rest.remaining??0)*1000}:{total:rest.total,remaining:Math.max(0,(rest.endsAt-now)/1000)};
+  const origin = rest.afterSetId ? { afterSetId: rest.afterSetId } : {};
+  return rest.endsAt===undefined?{...origin,total:rest.total,endsAt:now+(rest.remaining??0)*1000}:{...origin,total:rest.total,remaining:Math.max(0,(rest.endsAt-now)/1000)};
 }
 export function previousIndex(history:readonly WorkoutRow[]){
   const result=new Map<string,WorkoutSet[]>();
@@ -43,15 +44,19 @@ export function previousComparables(history: readonly WorkoutRow[]) {
       const exerciseKey = JSON.stringify([exercise.exerciseId, exercise.mode]);
       const occurrence = occurrences.get(exerciseKey) ?? 0;
       occurrences.set(exerciseKey, occurrence + 1);
-      const positions = { warmup: 0, work: 0, drop: 0 };
+      const positions = new Map<string, number>();
       for (const set of exercise.sets) {
-        const key = JSON.stringify([exercise.exerciseId, exercise.mode, occurrence, set.kind, positions[set.kind]++]);
+        const side = set.side ?? 'both';
+        const slot = `${set.kind}:${side}`;
+        const position = positions.get(slot) ?? 0;
+        const key = JSON.stringify([exercise.exerciseId, exercise.mode, occurrence, set.kind, side, position]);
+        positions.set(slot, position + 1);
         if (set.doneAt !== undefined && !match.has(key)) match.set(key, set);
       }
     }
   }
-  return (id: string, mode: Mode, occurrence: number, kind: SetKind, position: number) =>
-    match.get(JSON.stringify([id, mode, occurrence, kind, position]));
+  return (id: string, mode: Mode, occurrence: number, kind: SetKind, position: number, side: SetSide = 'both') =>
+    match.get(JSON.stringify([id, mode, occurrence, kind, side, position]));
 }
 
 export function kilograms(value: number, pounds: boolean) {

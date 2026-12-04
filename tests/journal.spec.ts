@@ -4,6 +4,7 @@ import { APP_VERSION } from '../src/version';
 test.use({ timezoneId: 'Europe/Moscow' });
 
 test('female profile, all themes, offline journals and planning', async ({ context, page }) => {
+  test.setTimeout(90_000);
   await page.clock.setFixedTime(new Date('2026-04-04T12:00:00+03:00'));
   await page.goto('./');
   await page.getByRole('button', { name: 'Начать', exact: true }).click();

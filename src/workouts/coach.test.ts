@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
-import { coachAssessment, conservativeDraft, weightReference, plateauObservations } from './coach'
-import type { CoachInput } from './coach'
+import { coachAssessment, conservativeDraft, progressionReference, weightReference, plateauObservations } from './coachRules'
+import type { CoachInput } from './coachRules'
 import type { WorkoutRow } from './engine'
 import type { Program } from './Programs'
 
@@ -40,5 +40,18 @@ describe('Intelligent Coach',()=>{
     expect(weightReference(base.history,'bench',result)).toMatchObject({kg:40,reps:8})
     expect(plateauObservations(['2026-02-10','2026-02-12','2026-02-15','2026-02-18'].map(d=>session(d)))).toHaveLength(1)
     expect(plateauObservations([1,2,3,4].map(n=>session(date,String(n))))).toHaveLength(0)
+  })
+  it('moves from repetitions to a small weight increment only after comparable sessions with reserve', () => {
+    const history = ['2026-03-02', '2026-03-04'].map(date => {
+      const row = session(date)
+      row.data.exercises[0].sets = [1, 2].map(n => ({ id: 's-' + n, kind: 'work', kg: 40, reps: 10, rir: 3, doneAt: 1 }))
+      return row
+    })
+    const item = { ...program.exercises[0], sets: 2, minReps: 8, maxReps: 10 }
+    const assessment = coachAssessment({ ...base, history })
+    expect(progressionReference(history, item, assessment)).toMatchObject({ kg: 41, reps: 8, sets: 2 })
+    history[0].data.exercises[0].sets[0].rir = undefined
+    expect(progressionReference(history, item, assessment)).toMatchObject({ kg: 40, reps: 10, sets: 2 })
+    expect(progressionReference(history, item, { ...assessment, adult: false })).toBeUndefined()
   })
 })

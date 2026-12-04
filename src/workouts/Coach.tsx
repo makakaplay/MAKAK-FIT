@@ -5,7 +5,8 @@ import { combinedSleep, type SleepEntry, type WellbeingEntry } from '../journals
 import type { HealthRecord } from '../devices'
 import type { WorkoutRow } from './engine'
 import { builtInPrograms, type Program } from './Programs'
-import { coachAssessment, conservativeDraft, plateauObservations, weightReference } from './coach'
+import { coachAssessment, conservativeDraft, plateauObservations, progressionReference, weightReference } from './coachRules'
+import { useExercises } from './Library'
 import './workouts.css'
 import { CoachCycle } from './CoachCycle'
 
@@ -24,6 +25,7 @@ export function useCoach() {
 
 export function Coach({ navigate }: { navigate: (page: string) => void }) {
   const { assessment, history, profile } = useCoach()
+  const catalog = useExercises()
   const custom = useCollection<Program>('programs')
   const programs = [...builtInPrograms, ...custom.filter(item => !item.archived)]
   const preferred = assessment.returning ? 'starter-return' : profile?.equipment?.toLocaleLowerCase('ru').includes('без оборудования') ? 'starter-home' : 'starter-full'
@@ -31,6 +33,10 @@ export function Coach({ navigate }: { navigate: (page: string) => void }) {
   const [message, setMessage] = useState('')
   const [busy, setBusy] = useState(false)
   const source = programs.find(p => p.id === (chosen || preferred)) ?? programs[0]
+  const progression = useMemo(() => (source?.exercises ?? []).flatMap((item, index) => {
+    const result = progressionReference(history, item, assessment)
+    return result ? [{ ...result, key: item.exerciseId + '-' + index, exerciseId: item.exerciseId }] : []
+  }), [assessment, history, source])
   const draft = source ? conservativeDraft(source, assessment, 'preview') : undefined
   const observations = useMemo(() => plateauObservations(history), [history])
   const latest = [...history].sort((a,b) => b.data.startedAt - a.data.startedAt)[0]
@@ -71,6 +77,17 @@ export function Coach({ navigate }: { navigate: (page: string) => void }) {
       <button className="btn align-start" onClick={() => navigate('programs')}>Мои программы</button>
     </section>
     <CoachCycle assessment={assessment} profile={profile} history={history} navigate={navigate}/>
+    <section className="panel stack">
+      <h2>Двойная прогрессия</h2>
+      <p className="muted">Ориентиры для выбранного шаблона. Вес и повторы остаются вашим выбором.</p>
+      {progression.length > 0 ? progression.map(progress =>
+        <article className="coach-plan stack" key={progress.key}>
+          <strong>{catalog.find(exercise => exercise.id === progress.exerciseId)?.name ?? progress.exerciseId}</strong>
+          <p>{progress.kg.toLocaleString('ru')} кг · {progress.sets} × {progress.reps}</p>
+          <p className="muted">{progress.reason}</p>
+        </article>
+      ) : <p className="muted">Пока нет сопоставимых рабочих подходов с диапазоном повторений или данных о готовности.</p>}
+    </section>
     <section className="panel stack"><h2>Ориентиры по рабочему весу</h2><p className="muted">Только предыдущие записанные результаты при достаточных данных у взрослых. Не назначение веса.</p>
       {references.length ? references.map(ref => <div key={ref.id} className="row between"><strong>{ref.name}</strong><span>{ref.kg.toLocaleString('ru')} кг × {ref.reps}</span></div>) : <p className="muted">Нет подходящих ориентиров или требуется осторожность. Автоматического повышения веса нет.</p>}
     </section>

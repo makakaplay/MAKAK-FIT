@@ -167,7 +167,7 @@ function App() {
         {applyUpdate && <div className="panel row between"><span>Доступно обновление MAKAK FIT</span><button className="btn" disabled={!!live} onClick={applyUpdate}>Обновить</button></div>}
         <div ref={surface} className="route-surface" key={workoutPages.has(page) ? 'workouts' : journalPages.has(page) ? 'journals' : page}><RouteBoundary resetKey={url} home={()=>navigate('home')}><Suspense fallback={<Loading/>}>
           {page === 'home' ? <Dashboard profile={profile} settings={settings} navigate={navigate} active={!!live}/>
-            : workoutPages.has(page) ? <Workouts page={page} navigate={navigate}/>
+            : workoutPages.has(page) ? <Workouts page={page} navigate={navigate} planId={new URLSearchParams(query).get('plan') ?? undefined}/>
             : journalPages.has(page) ? <Journals key={date ?? page} page={page} navigate={navigate} date={date}/>
             : page === 'backup' ? <div className="page-content stack"><header className="page-heading"><p className="eyebrow">ЛОКАЛЬНЫЕ ДАННЫЕ</p><h1>Резервные копии</h1></header><Backup/></div>
             : page === 'coach' ? <Coach navigate={navigate}/>

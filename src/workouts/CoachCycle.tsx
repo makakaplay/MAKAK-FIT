@@ -3,7 +3,7 @@ import {newId,today,useCollection,writeRecords,exportRecords} from '../store';
 import {useExercises} from './Library';
 import type {WorkoutRow} from './engine';
 import {alternatives,buildTemplate,defaultDays,equipmentFromText,reviewCycle,schedule,weekdayOptions,type EquipmentMode,type Assessment} from './coachPlan';
-import {dateOffset,type CoachProfile} from './coach';
+import {dateOffset,type CoachProfile} from './coachRules';
 
 type Plan={id:string;date:string;title:string;notes?:string;programId?:string;coachCycleId?:string};
 type Cycle={id:string;kind:'coach-cycle';start:string;end:string;title:string;programIds:string[];planIds:string[];createdAt:string};

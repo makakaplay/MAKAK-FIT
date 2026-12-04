@@ -12,7 +12,7 @@ export const collectionNames = [
   'profile', 'settings', 'workouts', 'activeWorkout', 'programs', 'exercises', 'nutrition',
   'water', 'sleep', 'bodyMeasurements', 'wellbeing', 'products', 'recipes', 'cycle',
   'journalSettings', 'workoutPreferences', 'foodFavorites', 'manualRecords', 'exerciseFavorites', 'healthRecords',
-  'deviceConnections', 'reminders', 'plannedWorkouts', 'scheduledWorkouts', 'recommendations', 'activity',
+  'deviceConnections', 'reminders', 'plannedWorkouts', 'scheduledWorkouts', 'recommendations', 'activity', 'trainingGoals',
 ] as const;
 
 const supported = new Set<string>(collectionNames);
@@ -74,12 +74,13 @@ const schemas: Partial<Record<typeof collectionNames[number], typeof rowSchema |
   healthRecords: rowSchema.extend({ source: text, key: text, start: z.iso.datetime() }),
 };
 
-function validateTree(value: unknown, depth = 0): void {
+function validateTree(value: unknown, depth = 0, allowUndefined = false): void {
   if (depth > 32) throw new Error('В архиве слишком глубокая вложенность.');
+  if (allowUndefined && value === undefined) return;
   if (value === null || typeof value === 'string' || typeof value === 'boolean' || (typeof value === 'number' && Number.isFinite(value))) return;
   if (Array.isArray(value)) {
     if (value.length > 200000) throw new Error('В архиве слишком много элементов.');
-    for (const item of value) validateTree(item, depth + 1);
+    for (const item of value) validateTree(item, depth + 1, allowUndefined);
     return;
   }
   if (typeof value !== 'object' || value === null ||
@@ -90,7 +91,7 @@ function validateTree(value: unknown, depth = 0): void {
     if (key === '__proto__' || key === 'constructor' || key === 'prototype' || key.length > 128) {
       throw new Error('В архиве есть недопустимое поле.');
     }
-    validateTree(nested, depth + 1);
+    validateTree(nested, depth + 1, allowUndefined);
   }
 }
 
@@ -303,19 +304,23 @@ export function putRecord<T extends Row>(collection: string, row: T) {
   return writeRecords([{ collection, row }]);
 }
 
-// Update a single existing row inside one read/write transaction, preserving
-// fields changed elsewhere. A deleted row must never be recreated by an edit.
-export async function patchRecord<T extends Row>(collection:string,id:string,patch:Partial<Omit<T,'id'>>){
+// Preserve fields changed elsewhere. Only callers supplying defaults may
+// initialize an absent row, for singleton preferences in older profiles.
+export async function patchRecord<T extends Row>(collection:string,id:string,patch:Partial<Omit<T,'id'>>,initial?:T){
   if(!supported.has(collection)||!idSchema.safeParse(id).success)throw Error('Некорректный идентификатор.');
   if(Object.hasOwn(patch,'id'))throw Error('Идентификатор записи нельзя изменить.');
-  validateTree(patch);
+  validateTree(patch, 0, true);
+  if (initial) {
+    if (initial.id !== id) throw Error('Идентификаторы записи и настроек по умолчанию различаются.');
+    validateTree(initial, 0, true);
+  }
   let missing=false;
   await mutate(store=>{
     const current=store.get([collection,id]);
     current.onsuccess=()=>{
-      if(!current.result){missing=true;return}
-      const entry=current.result as Entry;
-      store.put({...entry,row:{...entry.row,...patch,id}});
+      const saved = (current.result as Entry | undefined)?.row ?? initial;
+      if (!saved) { missing = true; return; }
+      store.put({ collection, id, row: { ...saved, ...patch, id } });
     };
   },[collection]);
   if(missing)throw Error('Запись уже удалена. Обновите список.');

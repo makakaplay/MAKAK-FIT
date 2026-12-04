@@ -1,6 +1,6 @@
 import type {Dataset} from '../store';
 import {createBackup,readBackup} from './format';
-import {portableSnapshot,reviewTransfer,transferWrites} from './transfer';
+import {portableSnapshot,reviewTransfer,transferWrites} from './transferReview';
 import {MAX_ZIP_BYTES} from './zip';
 
 export const folderNamePattern=/^MAKAK_FIT_Sync_(\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-\d{3}Z)_[a-f0-9-]{36}\.zip$/;

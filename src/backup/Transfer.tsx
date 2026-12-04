@@ -3,7 +3,7 @@ import { exportRecords,importRecords,today,type Dataset } from '../store';
 import { createBackup,readBackup,BackupPasswordRequired,type BackupPreview } from './format';
 import { offerDownload,shareDownload,type DownloadItem } from './download';
 import { MAX_ZIP_BYTES } from './zip';
-import { portableCollections,portableLabels,portableSnapshot,reviewTransfer,transferWrites } from './transfer';
+import { portableCollections,portableLabels,portableSnapshot,reviewTransfer,transferWrites } from './transferReview';
 
 export function Transfer() {
   const [open,setOpen]=useState(false);

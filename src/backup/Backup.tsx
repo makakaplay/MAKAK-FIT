@@ -7,6 +7,7 @@ import { MAX_ZIP_BYTES } from './zip'
 import './backup.css'
 import { Transfer } from './Transfer'
 import { CloudFolder } from './CloudFolder'
+import { draftChanges, isDraftArchive } from './draftRecovery'
 
 const LABELS: Record<string, string> = {
   profile: 'Профиль', settings: 'Настройки приложения', workouts: 'Завершённые тренировки',
@@ -17,7 +18,7 @@ const LABELS: Record<string, string> = {
   manualRecords: 'Рекорды, введённые вручную', exerciseFavorites: 'Избранные упражнения',
   healthRecords: 'Импортированные показатели здоровья', reminders: 'Напоминания',
   plannedWorkouts: 'Тренировки в календаре', scheduledWorkouts: 'Запланированные тренировки',
-  recommendations: 'Рекомендации', activity: 'Записи активности',
+  recommendations: 'Рекомендации', activity: 'Записи активности', trainingGoals: 'Тренировочные цели',
 }
 
 type SafetyBackup = { download: DownloadItem; snapshot: Dataset }
@@ -149,6 +150,20 @@ export function Backup({ onRestored }: { onRestored?: () => void } = {}) {
     })
   }
 
+  function restoreDraft() {
+    if (!preview || !isDraftArchive(preview.data)) return
+    void run('Восстанавливаем черновик…', async () => {
+      const local = await exportRecords()
+      if (local.activeWorkout?.length && !window.confirm('Заменить только активный черновик? История, программы и другие записи останутся в приложении.')) return
+      await importRecords(draftChanges(preview.data, local), 'update', local)
+      window.dispatchEvent(new Event('makak-draft-restored'))
+      resetImport()
+      setMessage('Черновик восстановлен. Откройте LIVE, чтобы продолжить.')
+      onRestored?.()
+    })
+  }
+
+  const draftOnly = preview && isDraftArchive(preview.data)
   const summary = preview && Object.entries(preview.data).filter(([, records]) => records.length)
   return <div className="backup-screen stack">
     {!onRestored && <CloudFolder/>}
@@ -207,6 +222,7 @@ export function Backup({ onRestored }: { onRestored?: () => void } = {}) {
           {!!preview.info.photos && <div><dt>Изображения</dt><dd>{preview.info.photos}</dd></div>}
         </dl> : <p className="muted">В архиве нет сохранённых записей.</p>}
         {onRestored && !preview.data.profile?.length && <p className="muted">Архив не содержит профиля. Его можно создать после импорта.</p>}
+        {draftOnly ? <button className="btn primary align-start" type="button" disabled={!!busy} onClick={restoreDraft}>Восстановить черновик</button> : <>
         <p className="muted">При объединении записи с одинаковым идентификатором сохраняются из текущей базы.</p>
         <div className="row backup-actions">
           <button className="btn primary" onClick={() => restore('merge')} disabled={!!busy}>Объединить данные</button>
@@ -225,6 +241,7 @@ export function Backup({ onRestored }: { onRestored?: () => void } = {}) {
             <button className="btn danger align-start" disabled={!confirmed || !!busy} onClick={() => restore('replace')}>Заменить данные</button>
           </>}
         </div>}
+        </>}
       </div>}
     </section>
     {error && <p className="panel backup-error" role="alert">{error}</p>}

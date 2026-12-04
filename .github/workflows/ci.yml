@@ -9,6 +9,10 @@ on:
         description: Publish tested APK and PWA as a pre-release
         type: boolean
         default: false
+      publish_release:
+        description: Publish the signed APK and ZIP files from main
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
@@ -78,9 +82,12 @@ jobs:
           name: MAKAK-FIT-Android-test
           path: MAKAK_FIT-test.apk
   pages:
-    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    if: >-
+      always() && github.ref == 'refs/heads/main' && needs.web.result == 'success' &&
+      needs.android.result == 'success' && (github.event_name == 'push' ||
+      (inputs.publish_release && needs.signed-android.result == 'success'))
     runs-on: ubuntu-latest
-    needs: web
+    needs: [web, android, signed-android]
     permissions:
       pages: write
       id-token: write
@@ -91,7 +98,7 @@ jobs:
       - uses: actions/deploy-pages@v4
         id: deploy
   test-release:
-    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || inputs.publish_test_release)
+    if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.publish_test_release && !inputs.publish_release
     runs-on: ubuntu-latest
     needs: [web, android]
     permissions:
@@ -127,3 +134,99 @@ jobs:
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease \
             --title "MAKAK FIT $VERSION · тестовая версия" \
             --notes 'APK подписан отладочным ключом. Перед обновлением сделайте ZIP-копию. Результаты CI доступны в Actions; физические устройства требуют отдельной проверки.'
+  signed-android:
+    if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.publish_release
+    runs-on: ubuntu-latest
+    needs: [web, android]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: microsoft
+          java-version: '21'
+      - uses: actions/download-artifact@v4
+        with:
+          name: MAKAK-FIT-PWA
+          path: dist
+      - run: npm ci
+      - run: node scripts/check-version.mjs
+      - run: npx cap sync android
+      - name: Build and verify signed APK
+        shell: bash
+        env:
+          KEYSTORE_B64: ${{ secrets.MAKAK_KEYSTORE_B64 }}
+          MAKAK_KEYSTORE_PASSWORD: ${{ secrets.MAKAK_KEYSTORE_PASSWORD }}
+          MAKAK_KEY_ALIAS: ${{ secrets.MAKAK_KEY_ALIAS }}
+          MAKAK_KEY_PASSWORD: ${{ secrets.MAKAK_KEY_PASSWORD }}
+          EXPECTED_CERT: ${{ vars.MAKAK_SIGNING_CERT_SHA256 }}
+        run: |
+          set -euo pipefail
+          : "${KEYSTORE_B64:?Missing release keystore}"
+          : "${MAKAK_KEYSTORE_PASSWORD:?Missing keystore password}"
+          : "${MAKAK_KEY_ALIAS:?Missing key alias}"
+          : "${MAKAK_KEY_PASSWORD:?Missing key password}"
+          : "${EXPECTED_CERT:?Missing SHA256 fingerprint of the permanent certificate}"
+          export MAKAK_KEYSTORE_PATH
+          MAKAK_KEYSTORE_PATH="$(mktemp "${RUNNER_TEMP}/makak-release.XXXXXX")"
+          trap 'rm -f -- "$MAKAK_KEYSTORE_PATH"' EXIT
+          printf '%s' "$KEYSTORE_B64" | base64 --decode > "$MAKAK_KEYSTORE_PATH"
+          (cd android && bash ./gradlew :app:assembleRelease --console=plain)
+          APK=android/app/build/outputs/apk/release/app-release.apk
+          test -f "$APK"
+          TOOLS="$ANDROID_HOME/build-tools/36.0.0"
+          VALIDATION="$("$TOOLS/apksigner" verify --verbose --print-certs "$APK")"
+          CERT="$(awk '/Signer #1 certificate SHA-256 digest:/ {print $NF}' <<< "$VALIDATION")"
+          test -n "$CERT"
+          test "${CERT,,}" = "${EXPECTED_CERT,,}"
+          VERSION="$(node -p "require('./package.json').version")"
+          NATIVE_VERSION="$(cut -d. -f1-2 <<< "$VERSION")"
+          CODE="$(awk '/^[[:space:]]*versionCode / {print $2}' android/app/build.gradle)"
+          PACKAGE="$("$TOOLS/aapt" dump badging "$APK" | sed -n '1p')"
+          [[ "$PACKAGE" == "package: name='fit.makak.app' versionCode='$CODE' versionName='$NATIVE_VERSION'"* ]]
+          cp "$APK" "MAKAK_FIT_v$VERSION.apk"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MAKAK-FIT-Signed-APK
+          path: MAKAK_FIT_v*.apk
+          if-no-files-found: error
+  signed-release:
+    if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.publish_release
+    runs-on: ubuntu-latest
+    needs: [signed-android, pages]
+    permissions:
+      contents: write
+    concurrency: makak-fit-production-release
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: actions/download-artifact@v4
+        with:
+          name: MAKAK-FIT-PWA
+          path: dist
+      - uses: actions/download-artifact@v4
+        with:
+          name: MAKAK-FIT-Signed-APK
+      - name: Publish one release for the verified commit
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          VERSION="$(node -p "require('./package.json').version")"
+          TAG="v$VERSION"
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 ||
+             [ -n "$(git ls-remote --tags origin "refs/tags/$TAG")" ]; then
+            echo "This release or tag already exists."
+            exit 1
+          fi
+          (cd dist && zip -rq "../MAKAK_FIT_v${VERSION}_PWA.zip" .)
+          git archive --format=zip --prefix="MAKAK_FIT_v$VERSION/" -o "MAKAK_FIT_v${VERSION}_Source.zip" "$GITHUB_SHA"
+          gh release create "$TAG" "MAKAK_FIT_v$VERSION.apk" "MAKAK_FIT_v${VERSION}_PWA.zip" \
+            "MAKAK_FIT_v${VERSION}_Source.zip" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "MAKAK FIT $VERSION" --generate-notes

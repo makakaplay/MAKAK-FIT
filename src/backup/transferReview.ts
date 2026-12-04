@@ -1,13 +1,13 @@
 import type { Dataset, Row } from '../store';
 
 // Device-local state is never applied from another device in a transfer.
-export const portableCollections = ['workouts','programs','exercises','nutrition','water','sleep','bodyMeasurements','wellbeing','products','recipes','cycle','foodFavorites','manualRecords','exerciseFavorites','healthRecords','plannedWorkouts','scheduledWorkouts','activity','recommendations'] as const;
+export const portableCollections = ['workouts','programs','exercises','nutrition','water','sleep','bodyMeasurements','wellbeing','products','recipes','cycle','foodFavorites','manualRecords','exerciseFavorites','healthRecords','plannedWorkouts','scheduledWorkouts','activity','recommendations','trainingGoals'] as const;
 export type PortableCollection = typeof portableCollections[number];
 export const portableLabels: Record<PortableCollection,string> = {
   workouts:'Тренировки',programs:'Программы',exercises:'Упражнения',nutrition:'Питание',water:'Вода',sleep:'Сон',
   bodyMeasurements:'Замеры',wellbeing:'Самочувствие',products:'Продукты',recipes:'Рецепты',cycle:'Цикл',
   foodFavorites:'Избранные продукты',manualRecords:'Рекорды',exerciseFavorites:'Избранные упражнения',
-  healthRecords:'Показатели устройств',plannedWorkouts:'Планы тренировок',scheduledWorkouts:'Расписание тренировок',activity:'Активность',recommendations:'Рекомендации'
+  healthRecords:'Показатели устройств',plannedWorkouts:'Планы тренировок',scheduledWorkouts:'Расписание тренировок',activity:'Активность',recommendations:'Рекомендации',trainingGoals:'Тренировочные цели'
 };
 export function portableSnapshot(data: Dataset, selected: readonly string[], includeProfile = true): Dataset {
   const names = new Set<string>(selected.filter(name=>portableCollections.some(key=>key===name)));

@@ -1,5 +1,5 @@
 import { externalVolume } from './engine'
-import type { Mode, WorkoutRow, WorkoutSet, SetKind, Workout } from './engine'
+import type { Mode, WorkoutRow, WorkoutSet, SetKind, SetSide, Workout } from './engine'
 
 export function previousSets(history: WorkoutRow[], exerciseId: string): WorkoutSet[] {
   const latest = [...history].sort((a, b) => b.data.startedAt - a.data.startedAt).find(row =>
@@ -12,7 +12,7 @@ export function matchingSet(previous: WorkoutSet[], kind: SetKind, index: number
   return matching[index] ?? matching.at(-1)
 }
 export function copyLoad(set?: WorkoutSet): Partial<WorkoutSet> {
-  return set ? { kg: set.kg, reps: set.reps, seconds: set.seconds, distance: set.distance } : {}
+  return set ? { kg: set.kg, reps: set.reps, seconds: set.seconds, distance: set.distance, addedKg: set.addedKg } : {}
 }
 export function estimatedMax(kg?: number, reps?: number): number | undefined {
   if (!kg || !reps || !Number.isFinite(kg) || !Number.isInteger(reps) || kg <= 0 || reps < 1 || reps > 10) return undefined
@@ -54,17 +54,27 @@ export function plateLoad(total: number, bar: number, available = standardPlates
     plates: sizes.filter(p => counts.has(p)).map(kg => ({ kg, count: counts.get(kg)! })) }
 }
 
-export function exerciseTrend(history: WorkoutRow[], exerciseId: string, mode: Mode = 'weight') {
+export function exerciseTrend(history: WorkoutRow[], exerciseId: string, mode: Mode = 'weight', side: SetSide = 'both') {
   return history.flatMap(row => {
     const sets = row.data.exercises.filter(exercise => exercise.exerciseId === exerciseId && exercise.mode === mode)
-      .flatMap(exercise => exercise.sets.filter(set => set.doneAt !== undefined && set.kind !== 'warmup'))
+      .flatMap(exercise => exercise.sets.filter(set => set.doneAt !== undefined && set.kind !== 'warmup' && (set.side ?? 'both') === side))
     if (!sets.length) return []
+    const average = (field: 'rpe' | 'rir' | 'kg') => {
+      const values = sets.flatMap(set => set[field] === undefined ? [] : [set[field]])
+      return values.length ? values.reduce((total, value) => total + value, 0) / values.length : undefined
+    }
+    const estimated = mode === 'weight' ? Math.max(0, ...sets.filter(set => set.kind === 'work').map(set => estimatedMax(set.kg, set.reps) ?? 0)) : 0
     return [{ id: row.id, date: row.date, stamp: row.data.startedAt,
       weight: mode === 'weight' ? Math.max(0, ...sets.map(set => set.kg ?? 0)) : 0,
-      assistance: mode === 'assisted' ? Math.max(0, ...sets.map(set => set.kg ?? 0)) : 0,
+      assistance: mode === 'assisted' && sets.some(set => set.kg !== undefined) ? Math.max(0, ...sets.map(set => set.kg ?? 0)) : undefined,
       reps: ['weight', 'body', 'assisted'].includes(mode) ? Math.max(0, ...sets.map(set => set.reps ?? 0)) : 0,
       volume: Math.round(sets.reduce((sum, set) => sum + externalVolume(mode, set), 0) * 100) / 100,
-      estimated: mode === 'weight' ? Math.max(0, ...sets.filter(set => set.kind === 'work').map(set => estimatedMax(set.kg, set.reps) ?? 0)) : 0,
+      estimated,
+      relative: estimated && row.data.bodyWeight ? estimated / row.data.bodyWeight : undefined,
+      averageWeight: mode === 'weight' ? average('kg') : undefined,
+      added: mode === 'body' ? Math.max(0, ...sets.map(set => set.addedKg ?? 0)) : 0,
+      rpe: average('rpe'), rir: average('rir'),
+      underLoad: sets.reduce((total, set) => total + (set.underLoad ?? 0), 0),
       seconds: mode === 'time' || mode === 'distance' ? Math.max(0, ...sets.map(set => set.seconds ?? 0)) : 0,
       distance: mode === 'distance' ? Math.max(0, ...sets.map(set => set.distance ?? 0)) : 0,
       sets: sets.length }]

@@ -1,16 +1,16 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { changeActiveWorkout, newId, putRecord, useCollection, WorkoutConflict } from '../store'
+import { changeActiveWorkout, newId, patchRecord, useCollection, WorkoutConflict } from '../store'
+import { offerDraftBackup } from '../backup/draftRecovery'
 import { useCoach } from './Coach'
 import type { Exercise } from './catalog'
 import { activeSeconds, computeRecords, duration, newSet, restSeconds, sessionTotals } from './engine'
 import type { RestTimer, SetKind, Workout, WorkoutExercise, WorkoutRow, WorkoutSet } from './engine'
 import { Library } from './Library'
-import { useProfile, useSettings } from '../profile'
+import { updateSettings, useProfile, useSettings } from '../profile'
 import { copyLoad } from './pro'
 import { PlateCalculator, setLabel } from './ProPanels'
 import { useExercises } from './Library'
 import { ExerciseMotion } from './ExerciseMotion'
-import { exerciseCatalog } from './catalog'
 import { hasStudioMotion } from './studio/routines'
 import { previewStyle } from './studio/visuals'
 import { restFraction } from '../uiMotion'
@@ -24,13 +24,20 @@ interface LiveProps {
   canceled: () => void
 }
 
-type Numeric = 'kg' | 'reps' | 'seconds' | 'distance' | 'rir' | 'rpe'
+type Numeric = 'kg' | 'reps' | 'seconds' | 'distance' | 'rir' | 'rpe' | 'addedKg' | 'underLoad' | 'negatives'
 type PendingWorkout = { stamp: number; data: Workout; stored: WorkoutRow; done: Promise<void>; error?: string; conflict?: boolean }
-type Preferences = { id: string; sound?: boolean; vibrate?: boolean; voice?: boolean; auto?: boolean; effort?: 'rir' | 'rpe'; restByKind?: Partial<Record<SetKind, number>> }
+type Preferences = { id: string; sound?: boolean; vibrate?: boolean; voice?: boolean; auto?: boolean; effort?: 'rir' | 'rpe'; restByKind?: Partial<Record<SetKind, number>>; weightStep?: number }
 let pendingWorkout: PendingWorkout | undefined
+
+export function detachedWorkoutDraft(): WorkoutRow | undefined {
+  return pendingWorkout && { ...pendingWorkout.stored, data: pendingWorkout.data }
+}
+
+if (typeof window !== 'undefined') window.addEventListener('makak-draft-restored', () => { pendingWorkout = undefined })
 const limits: Record<Numeric, [number, number, number]> = {
   kg: [0, 2000, 0.01], reps: [0, 999, 1], seconds: [0, 86400, 1], distance: [0, 1000, 0.001],
   rir: [0, 20, 1], rpe: [1, 10, 0.5],
+  addedKg: [0, 2000, 0.01], underLoad: [0, 86400, 1], negatives: [0, 999, 1],
 }
 
 function SetNumber({ label, field, set, change, pounds = false }: {
@@ -41,25 +48,29 @@ function SetNumber({ label, field, set, change, pounds = false }: {
   pounds?: boolean
 }) {
   const [min, limit, step] = limits[field]
-  const max = field === 'kg' ? displayWeight(limit, pounds) : limit
+  const isWeight = field === 'kg' || field === 'addedKg'
+  const max = isWeight ? displayWeight(limit, pounds) : limit
   const value = set[field]
   return <label className="field">{label}
-    <input type="number" inputMode={step < 1 ? 'decimal' : 'numeric'} value={value === undefined ? '' : field === 'kg' ? displayWeight(value, pounds) : value}
+    <input type="number" inputMode={step < 1 ? 'decimal' : 'numeric'} value={value === undefined ? '' : isWeight ? displayWeight(value, pounds) : value}
       min={min} max={max} step={step} onChange={(event) => {
         if (!event.target.value) { change({ [field]: undefined }); return }
         const value = event.target.valueAsNumber
-        if (Number.isFinite(value) && value >= 0 && value <= max) change({ [field]: field === 'kg' ? kilograms(value, pounds) : value })
+        if (Number.isFinite(value) && value >= 0 && value <= max && (step !== 1 || Number.isInteger(value))) {
+          change({ [field]: isWeight ? Math.max(0, Math.min(limit, kilograms(value, pounds))) : value })
+        }
       }} />
   </label>
 }
 
-export function makeExercise(exercise: Exercise, count = 1, target?: { kg?: number; reps?: number; maxReps?: number; rest?: number; note?: string; superset?: string }): WorkoutExercise {
+export function makeExercise(exercise: Exercise, count = 1, target?: { kg?: number; reps?: number; maxReps?: number; rest?: number; note?: string; superset?: string; warmupSets?: number }): WorkoutExercise {
   return {
     id: newId(), exerciseId: exercise.id, name: exercise.name, muscle: exercise.muscle, mode: exercise.mode,
     rest: target?.rest ?? 90, targetMin: target?.reps, targetMax: target?.maxReps, note: target?.note, superset: target?.superset,
-    sets: Array.from({ length: count }, () => newSet({
-      kg: exercise.mode === 'weight' || exercise.mode === 'assisted' ? target?.kg : undefined,
-    })),
+    sets: [
+      ...Array.from({ length: target?.warmupSets ?? 0 }, () => newSet({ kind: 'warmup' })),
+      ...Array.from({ length: count }, () => newSet({ kg: exercise.mode === 'weight' || exercise.mode === 'assisted' ? target?.kg : undefined })),
+    ],
   }
 }
 
@@ -70,7 +81,9 @@ export function canComplete(exercise: WorkoutExercise, set: WorkoutSet): boolean
     return value !== undefined && Number.isFinite(value) && value >= min && value <= max
       && (step !== 1 || Number.isInteger(value)) && (name !== 'rpe' || Number.isInteger(value * 2))
   }
-  const extrasValid = (set.rir === undefined || field('rir')) && (set.rpe === undefined || field('rpe'))
+  const extrasValid = (['rir', 'rpe', 'addedKg', 'underLoad', 'negatives'] as const).every(name => set[name] === undefined || field(name))
+    && (set.negatives === undefined || set.negatives <= (set.reps ?? 0))
+    && (set.tempo === undefined || set.tempo === '' || /^[0-9]-[0-9]-[0-9X]-[0-9]$/i.test(set.tempo))
   if (!extrasValid) return false
   if (exercise.mode === 'time') return field('seconds') && (set.seconds ?? 0) > 0
   if (exercise.mode === 'distance') return (field('seconds') && (set.seconds ?? 0) > 0) || (field('distance') && (set.distance ?? 0) > 0)
@@ -101,7 +114,6 @@ export function Live({ entry, history, saved, canceled }: LiveProps) {
   const weightUnit = pounds ? 'фунт' : 'кг'
   const [calculator, setCalculator] = useState<number | null>(null)
   const [motionExercise,setMotionExercise] = useState<string|null>(null)
-  const [weightStep, setWeightStep] = useState(2.5)
   const focus = Boolean(workout.focus)
   const [restOpen, setRestOpen] = useState(false)
   const [exerciseHistory, setExerciseHistory] = useState('')
@@ -113,6 +125,7 @@ export function Live({ entry, history, saved, canceled }: LiveProps) {
   const { assessment: recovery } = useCoach()
   const manual = useCollection<import('./engine').PersonalRecord>('manualRecords')
   const preferences = useCollection<Preferences>('workoutPreferences').find((row) => row.id === 'rest')
+  const weightStep = preferences?.weightStep ?? 2.5
   const left = restSeconds(workout.rest, now)
   const summary = useMemo(()=>sessionTotals(workout),[workout])
   const activeRestEnd = workout.rest?.endsAt
@@ -229,9 +242,15 @@ export function Live({ entry, history, saved, canceled }: LiveProps) {
     pendingWorkout = current
   }
 
-  function updatePreferences(values: Partial<Preferences>) {
-    void putRecord('workoutPreferences', { ...preferences, id: 'rest', ...values })
+  function updatePreferences(values: Partial<Omit<Preferences, 'id'>>) {
+    void patchRecord<Preferences>('workoutPreferences', 'rest', values, { id: 'rest' })
       .catch(() => setError('Не удалось сохранить настройки тренировки.'))
+  }
+
+  async function exportDraft() {
+    try {
+      await offerDraftBackup({ ...entry, data: latest.current }, catalog)
+    } catch { setError('Не удалось экспортировать черновик.') }
   }
 
   function modifyExercise(id: string, update: (exercise: WorkoutExercise) => WorkoutExercise, remember = false) {
@@ -270,7 +289,8 @@ export function Live({ entry, history, saved, canceled }: LiveProps) {
       return {
         ...data,
         rest: done && preferences?.auto !== false && seconds > 0 && !remainingInGroup
-          ? { total: seconds, endsAt: stamp + seconds * 1000 } : data.rest,
+          ? { total: seconds, endsAt: stamp + seconds * 1000, afterSetId: current.id }
+          : !done && data.rest?.afterSetId === current.id ? undefined : data.rest,
         exercises: data.exercises.map((item) => item.id === exercise.id ? ({
           ...item, sets: item.sets.map((row) => row.id === set.id ? { ...row, doneAt: done ? stamp : undefined } : row),
         }) : item),
@@ -350,7 +370,7 @@ export function Live({ entry, history, saved, canceled }: LiveProps) {
 
   if (exerciseHistory) return <Library initialExercise={exerciseHistory} historyFirst close={() => setExerciseHistory('')} />
 
-  if (picker !== false) return <Library close={() => setPicker(false)} choose={(exercise) => {
+  if (picker !== false) return <Library alternativeFor={workout.exercises.find(item => item.id === picker)?.exerciseId} close={() => setPicker(false)} choose={(exercise) => {
     const next = makeExercise(exercise)
     if (picker === 'add') {
       commit((data) => ({ ...data, exercises: [...data.exercises, next] }), true)
@@ -387,15 +407,15 @@ export function Live({ entry, history, saved, canceled }: LiveProps) {
               ? { ...data, pausedAt: undefined, pausedMs: data.pausedMs + Math.max(0, timestamp - data.pausedAt) }
               : { ...data, pausedAt: timestamp }
           })}>{workout.pausedAt ? 'Продолжить' : 'Пауза'}</button>
-          <button className="btn" disabled={busy || !undo.current.length} onClick={() => {
+          {undo.current.length > 0 && <button className="btn" disabled={busy} onClick={() => {
             const previous = undo.current.pop()
             if (previous) commit(() => previous)
-          }}>Отменить последнее действие</button>
+          }}>Отменить последнее действие</button>}
+          {saveStatus === 'failed' && <button className="btn" type="button" onClick={() => void exportDraft()}>Экспортировать черновик ZIP</button>}
           {pendingWorkout?.conflict
             ? <button className="btn" onClick={() => { pendingWorkout = undefined; location.reload() }}>Открыть сохранённую версию</button>
-            : <button className="btn" disabled={busy} onClick={() => commit((data) => data)}>Сохранить сейчас</button>}
+            : saveStatus === 'failed' && <button className="btn" disabled={busy} onClick={() => commit((data) => data)}>Сохранить сейчас</button>}
           {!focus&&<button type="button" className="btn primary" onClick={()=>{commit(data => ({ ...data, focus: true }));setFocusedId(nextExercise(workout)??'');window.scrollTo(0,0)}}>Режим фокуса</button>}
-          <button type="button" className="btn" aria-pressed={!!designSettings.compactLive} onClick={() => void putRecord('settings', { ...designSettings, compactLive: !designSettings.compactLive }).catch(() => setError('Не удалось сохранить вид тренировки.'))}>{designSettings.compactLive ? 'Обычный вид' : 'Компактный вид'}</button>
         </div>
       </div>
       <details className="panel stack live-rest" open={restOpen || focus} onToggle={event => { if (!focus) setRestOpen(event.currentTarget.open) }}>
@@ -411,7 +431,8 @@ export function Live({ entry, history, saved, canceled }: LiveProps) {
             changeRest(toggleRest(latest.current.rest,Date.now()))
           }}>{workout.rest?.remaining ? 'Продолжить отдых' : 'Пауза отдыха'}</button>
           <button className="btn" onClick={() => changeRest(undefined)} disabled={!workout.rest}>Пропустить</button>
-          {[-15,15].map(delta=><button type="button" className="btn" key={delta} disabled={!workout.rest} onClick={()=>changeRest(editRest(latest.current.rest,delta,Date.now()))}>{delta>0?'+15':'−15'} с</button>)}
+          {[-30, -15, 15, 30].map(delta => <button type="button" className="btn" key={delta} disabled={!workout.rest}
+            onClick={() => changeRest(editRest(latest.current.rest, delta, Date.now()))}>{delta > 0 ? '+' : '−'}{Math.abs(delta)} с</button>)}
         </div>
         <div className="row live-custom-rest"><label className="field">Свой отдых, с<input type="number" inputMode="numeric" min={5} max={900} step={1} value={customRest} onChange={e=>setCustomRest(e.target.value)}/></label><button className="btn" type="button" disabled={!Number.isInteger(Number(customRest))||Number(customRest)<5||Number(customRest)>900} onClick={()=>beginRest(Number(customRest))}>Запустить свой таймер</button></div>
         <div className="row workout-actions">
@@ -420,24 +441,30 @@ export function Live({ entry, history, saved, canceled }: LiveProps) {
               audio.current ??= new AudioContext()
               void audio.current.resume().catch(() => undefined)
             }
-            void putRecord('workoutPreferences', { ...preferences, id: 'rest', sound: event.target.checked }).catch(() => setError('Не удалось сохранить настройки звука.'))
+            updatePreferences({ sound: event.target.checked })
           }} />Звук</label>
           <label className="row"><input type="checkbox" checked={Boolean(preferences?.vibrate)} onChange={(event) =>
-            void putRecord('workoutPreferences', { ...preferences, id: 'rest', vibrate: event.target.checked }).catch(() => setError('Не удалось сохранить настройки вибрации.'))} />Вибрация</label>
+            updatePreferences({ vibrate: event.target.checked })} />Вибрация</label>
           {voiceAvailable&&<label className="row"><input type="checkbox" checked={Boolean(preferences?.voice)} onChange={event=>{
             setVoiceMessage('');
-            void putRecord('workoutPreferences',{...preferences,id:'rest',voice:event.target.checked}).catch(()=>setError('Не удалось сохранить настройки голоса.'));
+            updatePreferences({ voice: event.target.checked });
           }}/>Голос</label>}
           {voiceAvailable&&preferences?.voice&&<button className="btn" type="button" onClick={()=>{try{setVoiceMessage(speakRestEnd()?'Проверка локального голоса':'Нет установленного локального русского голоса.')}catch{setVoiceMessage('Не удалось воспроизвести голос.')}}}>Проверить голос</button>}
         </div>
         <details>
-          <summary>Автостарт и усилие</summary>
+          <summary>Настройки сеанса</summary>
           <div className="grid workout-form-grid">
             <label className="row"><input type="checkbox" checked={preferences?.auto !== false} onChange={event => updatePreferences({ auto: event.target.checked })}/>Автостарт отдыха</label>
             <label className="field">Основная шкала усилия<select value={preferences?.effort ?? 'rir'} onChange={event => updatePreferences({ effort: event.target.value as 'rir' | 'rpe' })}><option value="rir">RIR · повторы в запасе</option><option value="rpe">RPE · усилие</option></select></label>
             {([['warmup', 'Разминка'], ['work', 'Рабочий'], ['drop', 'Дроп-сет']] as const).map(([kind, label]) => <label key={kind} className="field">{label}, с
               <input type="number" min={0} max={900} placeholder="Как в упражнении" value={preferences?.restByKind?.[kind] ?? ''} onChange={event => updatePreferences({ restByKind: { ...preferences?.restByKind, [kind]: event.target.value === '' ? undefined : numericValue(event.target.value, 900) } })}/>
             </label>)}
+          </div>
+          <div className="row workout-actions">
+            <label className="field">Шаг веса, {weightUnit}<select value={weightStep} onChange={event => updatePreferences({ weightStep: Number(event.target.value) })}>
+              {[0.5, 1, 2.5, 5].map(step => <option value={step} key={step}>{step.toLocaleString('ru')}</option>)}
+            </select></label>
+            <button type="button" className="btn" aria-pressed={!!designSettings.compactLive} onClick={() => void updateSettings({ compactLive: !designSettings.compactLive }).catch(() => setError('Не удалось сохранить вид тренировки.'))}>{designSettings.compactLive ? 'Обычный вид' : 'Компактный вид'}</button>
           </div>
         </details>
         <div className="row workout-actions">
@@ -462,7 +489,6 @@ export function Live({ entry, history, saved, canceled }: LiveProps) {
         {recovery.missing.length > 0 && <p className="muted">Не хватает: {recovery.missing.join('; ')}</p>}
       </details>
       {calculator !== null && <div className="stack"><PlateCalculator key={calculator} initial={calculator}/><button type="button" className="btn" onClick={() => setCalculator(null)}>Закрыть калькулятор</button></div>}
-      <div className="panel row between"><span>Шаг изменения веса</span><div className="pill-list">{[0.5, 1, 2.5, 5].map(step => <button type="button" className={'chip' + (step === weightStep ? ' selected' : '')} aria-pressed={step === weightStep} key={step} onClick={() => setWeightStep(step)}>{step.toLocaleString('ru')} {weightUnit}</button>)}</div></div>
       {workout.exercises.length>0&&<div className="panel stack live-exercise-nav">
         <label className="field">{focus?'Текущее упражнение':'Перейти к упражнению'}<select value={currentId??''} onChange={event=>goToExercise(event.target.value)}>{workout.exercises.map((e,i)=><option key={e.id} value={e.id}>{i+1}. {e.name} · {e.sets.filter(s=>s.doneAt!==undefined).length}/{e.sets.length}</option>)}</select></label>
         <div className="row"><button className="btn" type="button" onClick={()=>goToExercise(nextExercise(workout,currentId))}>Следующее незавершённое</button>{currentExercise&&<span className="muted">Упражнение {workout.exercises.findIndex(e=>e.id===currentId)+1} из {workout.exercises.length}</span>}</div>
@@ -470,7 +496,7 @@ export function Live({ entry, history, saved, canceled }: LiveProps) {
       {visibleExercises.map((exercise) => {
         const index=workout.exercises.findIndex(item=>item.id===exercise.id)
         const occurrence = workout.exercises.slice(0, index).filter(item => item.exerciseId === exercise.exerciseId && item.mode === exercise.mode).length
-        const entry = exerciseCatalog.find(item => item.id === exercise.exerciseId)
+        const entry = catalog.find(item => item.id === exercise.exerciseId)
         const thumb = previewStyle(exercise.exerciseId)
         const loaded = exercise.mode === 'weight' || exercise.mode === 'assisted'
         return <article className="panel stack live-exercise-card" id={'live-exercise-'+exercise.id} key={exercise.id}>
@@ -485,7 +511,9 @@ export function Live({ entry, history, saved, canceled }: LiveProps) {
               }}>Заменить</button>
             </div>
           </div>
-          {entry && hasStudioMotion(exercise.exerciseId) && <><button type="button" className="btn align-start" aria-expanded={motionExercise===exercise.id} onClick={()=>setMotionExercise(old=>old===exercise.id?null:exercise.id)}>{motionExercise===exercise.id?'Скрыть технику':'Показать технику'}</button>{motionExercise===exercise.id && <ExerciseMotion key={exercise.exerciseId} exercise={entry}/>}</>}
+          {entry && <><button type="button" className="btn align-start" aria-expanded={motionExercise === exercise.id} onClick={() => setMotionExercise(old => old === exercise.id ? null : exercise.id)}>{motionExercise === exercise.id ? 'Скрыть технику' : 'Показать технику'}</button>
+            {motionExercise === exercise.id && <>{hasStudioMotion(exercise.exerciseId) && <ExerciseMotion key={exercise.exerciseId} exercise={entry}/>}
+              {entry.setup && <p>{entry.setup}</p>}<p>{entry.technique}</p>{entry.breathing && <p>{entry.breathing}</p>}</>}</>}
           <details className="live-exercise-options"><summary>Заметка, отдых и группа</summary>
           <div className="grid workout-form-grid">
             <label className="field">Автоотдых, с <input type="number" min={0} max={900} step={1} value={exercise.rest}
@@ -498,12 +526,20 @@ export function Live({ entry, history, saved, canceled }: LiveProps) {
           {exercise.sets.map((set, setIndex) => {
             const change = (values: Partial<WorkoutSet>) => setValues(exercise.id, set.id, values)
             const done = set.doneAt !== undefined
-            const previous = previousByExercise(exercise.exerciseId, exercise.mode, occurrence, set.kind, exercise.sets.slice(0, setIndex).filter(item => item.kind === set.kind).length)
+            const side = set.side ?? 'both'
+            const slot = exercise.sets.slice(0, setIndex).filter(item => item.kind === set.kind && (item.side ?? 'both') === side).length
+            const previous = previousByExercise(exercise.exerciseId, exercise.mode, occurrence, set.kind, slot, side)
             const barbell = catalog.find(item => item.id === exercise.exerciseId)?.equipment === 'Штанга'
             return (
               <fieldset key={set.id} className={`workout-fieldset workout-set stack${done ? ' workout-set-done' : ''}`}>
                 <legend>Подход {setIndex + 1}{done ? ' · Выполнен' : ''}</legend>
-                <div className="row between previous-set"><span>Прошлый <strong>{previous ? setLabel(previous, pounds, exercise.mode) : '—'}</strong></span>{previous && !done && <button className="btn subtle" type="button" onClick={() => change(copyLoad(previous))}>Повторить</button>}</div>
+                <div className="row between previous-set"><span>Прошлый <strong>{previous ? setLabel(previous, pounds, exercise.mode) : '—'}</strong></span>
+                  {previous && !done && <div className="row workout-actions">
+                    {loaded && previous.kg !== undefined && <button className="btn subtle" type="button" onClick={() => change({ kg: previous.kg })}>Вес</button>}
+                    {previous.reps !== undefined && <button className="btn subtle" type="button" onClick={() => change({ reps: previous.reps })}>Повторы</button>}
+                    <button className="btn subtle" type="button" onClick={() => change(copyLoad(previous))}>Повторить</button>
+                  </div>}
+                </div>
                 <div className="grid live-set-grid">
                   {(loaded || exercise.mode === 'body') && <>
                     {loaded && <SetNumber label={`${exercise.mode === 'assisted' ? 'Помощь' : 'Вес'}, ${weightUnit}`} field="kg" set={set} change={change} pounds={pounds} />}
@@ -531,7 +567,7 @@ export function Live({ entry, history, saved, canceled }: LiveProps) {
                   {[-1, 1].map(delta => <button className="btn" type="button" key={delta} onClick={() => change({ reps: Math.min(999, Math.max(0, (set.reps ?? 0) + delta)) })}>{delta > 0 ? '+1' : '−1'} повт.</button>)}
                 </div>}
                 <details>
-                  <summary>{(preferences?.effort ?? 'rir').toUpperCase()}, сторона и заметка</summary>
+                  <summary>{(preferences?.effort ?? 'rir').toUpperCase()}, сторона, темп и заметка</summary>
                   <div className="grid workout-form-grid">
                     {(preferences?.effort ?? 'rir') === 'rir' ? <SetNumber label="RIR" field="rir" set={set} change={change} /> : <SetNumber label="RPE" field="rpe" set={set} change={change} />}
                     <details><summary>Другая шкала</summary>{(preferences?.effort ?? 'rir') === 'rir' ? <SetNumber label="RPE" field="rpe" set={set} change={change} /> : <SetNumber label="RIR" field="rir" set={set} change={change} />}</details>
@@ -540,6 +576,14 @@ export function Live({ entry, history, saved, canceled }: LiveProps) {
                       onChange={(event) => change({ side: event.target.value as WorkoutSet['side'] })}>
                       <option value="both">Обе</option><option value="left">Левая</option><option value="right">Правая</option>
                     </select></label>
+                    {exercise.mode === 'body' && <SetNumber label={`Дополнительный вес, ${weightUnit}`} field="addedKg" set={set} change={change} pounds={pounds}/>}
+                    <SetNumber label="Время под нагрузкой, с" field="underLoad" set={set} change={change}/>
+                    {(loaded || exercise.mode === 'body') && <>
+                      <label className="field">Темп (опускание–пауза–подъём–пауза)
+                        <input maxLength={7} placeholder="3-1-2-0" value={set.tempo ?? ''} onChange={event => change({ tempo: event.target.value })}/>
+                      </label>
+                      <SetNumber label="Негативные повторы из общего числа" field="negatives" set={set} change={change}/>
+                    </>}
                     <label className="field">Заметка <input maxLength={1000} value={set.note ?? ''}
                       onChange={(event) => change({ note: event.target.value })} /></label>
                   </div>

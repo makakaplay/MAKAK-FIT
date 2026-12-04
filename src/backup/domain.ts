@@ -23,10 +23,14 @@ const food = z.object({
 const workoutOptions = z.object({
   data: z.object({
     revision: id.optional(), focus: z.boolean().optional(), stopwatchStartedAt: count.optional(), stopwatchSeconds: count.optional(),
-    rest: z.object({ total: count, endsAt: count.optional(), remaining: count.optional() }).optional(),
+    bodyWeight: positive.max(750).optional(), rating, programId: id.optional(), planId: id.optional(),
+    durationUnknown: z.boolean().optional(),
+    rest: z.object({ total: count, endsAt: count.optional(), remaining: count.optional(), afterSetId: id.optional() }).optional(),
     exercises: z.array(z.object({
-      mode, superset: shortText.optional(), note: text.optional(), targetMin: count.optional(), targetMax: count.optional(), sets: z.array(z.object({
+      mode, sourceName: shortText.optional(), superset: shortText.optional(), note: text.optional(), targetMin: count.optional(), targetMax: count.optional(), sets: z.array(z.object({
         kind: z.enum(['warmup', 'work', 'drop']), side: z.enum(['both', 'left', 'right']).optional(), failure: z.boolean().optional(),
+        addedKg: count.max(2000).optional(), underLoad: count.int().max(86400).optional(),
+        tempo: z.string().max(7).optional(), negatives: count.int().max(999).optional(),
       })),
     })),
   }),
@@ -53,24 +57,31 @@ const checks: Record<string, z.ZodType> = {
     id: local, hideCalories: z.boolean().optional(), hideBodyCharts: z.boolean().optional(),
     waterGoal: positive.max(15000).optional(), mealNames: stringList.optional(), cycleEnabled: z.boolean().optional(),
   }),
-  workoutPreferences: z.object({ id: z.literal('rest'), sound: z.boolean().optional(), vibrate: z.boolean().optional(), voice:z.boolean().optional(), auto: z.boolean().optional(), effort: z.enum(['rir','rpe']).optional(), restByKind: z.object({warmup: count.max(900).optional(), work: count.max(900).optional(), drop: count.max(900).optional()}).optional() }),
+  workoutPreferences: z.object({ id: z.literal('rest'), sound: z.boolean().optional(), vibrate: z.boolean().optional(), voice:z.boolean().optional(), auto: z.boolean().optional(), effort: z.enum(['rir','rpe']).optional(), weightStep: positive.max(100).optional(), restByKind: z.object({warmup: count.max(900).optional(), work: count.max(900).optional(), drop: count.max(900).optional()}).optional() }),
   workouts: workoutOptions,
   activeWorkout: workoutOptions,
+  trainingGoals: z.discriminatedUnion('kind', [
+    z.object({ kind: z.literal('week'), target: positive.int().max(7) }),
+    z.object({ kind: z.literal('month'), target: positive.int().max(31) }),
+    z.object({ kind: z.literal('weight'), target: positive.max(2000), exerciseId: id }),
+  ]),
   programs: z.object({
     title: text, description: text, days: z.array(z.number().int().min(0).max(6)).max(7), archived: z.boolean().optional(), coachDraft: z.boolean().optional(), folder: shortText.optional(),
     exercises: z.array(z.object({
       exerciseId: id, sets: z.number().int().min(1).max(20), minReps: positive.optional(), maxReps: positive.optional(),
-      kg: count.optional(), rest: count.max(86400), superset: shortText.optional(), note: text.optional(),
+      kg: count.optional(), rest: count.max(86400), superset: shortText.optional(), note: text.optional(), warmupSets: count.int().max(10).optional(),
     })).max(500),
   }),
   exercises: z.object({
     name: text, aliases: text, muscle: shortText, secondary: text, equipment: shortText, mode, level: shortText,
     movement: shortText.optional(), technique: text, mistakes: text, caution: text, notes: text.optional(), image: photo,
+    englishName: shortText.optional(), setup: text.optional(), breathing: text.optional(),
   }),
   exerciseFavorites: z.object({ note: text.optional(), favorite: z.boolean().optional() }),
   manualRecords: z.object({
     exerciseId: id, exercise: text, kind: z.enum(['weight', 'reps', 'setVolume', 'estimated', 'volume', 'time', 'distance']),
     value: positive, date, kg: count.optional(), reps: count.optional(), source: z.enum(['workout', 'manual']), workoutId: id.optional(),
+    mode: mode.optional(), side: z.enum(['both', 'left', 'right']).optional(),
   }),
   nutrition: z.object({ meal: shortText, productId: id.optional(), brand: text.optional(), source: shortText.optional(), fiber: count.optional(), calciumMg: count.optional(), ironMg: count.optional(), photo }),
   products: food,

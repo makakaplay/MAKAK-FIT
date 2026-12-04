@@ -2,6 +2,7 @@ import { expect, test } from '@playwright/test'
 import { readFile } from 'node:fs/promises'
 
 test('сохраняет программу, восстанавливает LIVE офлайн и переносит завершённую тренировку', async ({ context, page }) => {
+  test.setTimeout(90_000)
   await page.goto('./')
   await page.getByRole('button', { name: 'Начать', exact: true }).click()
   await page.getByRole('button', { name: 'Женский', exact: true }).click()

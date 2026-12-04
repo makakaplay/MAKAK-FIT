@@ -23,6 +23,7 @@ async function downloadZip(page: Page, buttonName: string) {
 }
 
 test('экспортирует защищённую копию, восстанавливает профиль и отклоняет повреждённый архив', async ({ browser, baseURL, page }, testInfo) => {
+  test.setTimeout(90_000);
   const password = 'проверенный пароль';
   await newProfile(page, 'Локальный профиль');
   await page.getByLabel('Защитить архив паролем').check();

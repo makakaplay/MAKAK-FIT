@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { offerDownload } from '../backup/download'
+import { HistoryImport } from './HistoryImport'
 import { exportRecords, importRecords, useCollection } from '../store'
 import { useExercises } from './Library'
 import type { WorkoutRow } from './engine'
@@ -46,6 +47,18 @@ export function TrainingExchange() {
     finally { setBusy(false) }
   }
 
+  async function saveHistory() {
+    if (busy) return
+    setBusy(true)
+    setMessage('')
+    try {
+      const result = await offerDownload(trainingCsv(history), 'MAKAK_FIT_История.csv', 'text/csv;charset=utf-8')
+      if (result.kind === 'web') setTimeout(() => URL.revokeObjectURL(result.href), 5000)
+      setMessage('История подготовлена.')
+    } catch (reason) { setMessage(reason instanceof Error ? reason.message : 'Не удалось экспортировать историю.') }
+    finally { setBusy(false) }
+  }
+
   async function apply(copy: boolean) {
     if (!preview || busy) return
     setBusy(true)
@@ -75,6 +88,7 @@ export function TrainingExchange() {
       <button className="btn" disabled={!selected || busy} onClick={() => void save('json')}>Экспорт JSON</button>
       <button className="btn" disabled={!selected || busy} onClick={() => void save('zip')}>Экспорт ZIP</button>
       {kind === 'workouts' && <button className="btn" disabled={!selected || busy} onClick={() => void save('csv')}>Таблица CSV</button>}
+      <button className="btn" disabled={!history.length || busy} onClick={() => void saveHistory()}>Отчёт по всей истории CSV</button>
     </div>
     <label className="field">Открыть файл JSON или ZIP<input type="file" accept=".json,.zip" disabled={busy} onChange={event => {
       const file = event.target.files?.[0]
@@ -94,5 +108,6 @@ export function TrainingExchange() {
       </div>
     </article>}
     {message && <p role="status">{message}</p>}
+    <HistoryImport catalog={exercises}/>
   </section>
 }

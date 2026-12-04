@@ -3,8 +3,8 @@ import { dashboardPresets,presetOrder,type DashboardPreset } from './premium';
 import { combinedSleep, formatMinutes, privateChart, type SleepEntry } from './journals/model';
 import { sleepDays } from './journals/sleepPro';
 import { Activity, ArrowRight, BarChart3, Calendar, ChevronRight, Droplets, Dumbbell, Footprints, Moon, Scale, Settings2, Sparkles, Utensils } from 'lucide-react';
-import { art, DashboardOrder, DayLabel, type Profile, type Settings } from './profile';
-import { putRecord, today, useCollection, type Row } from './store';
+import { art, DashboardOrder, DayLabel, updateSettings, type Profile, type Settings } from './profile';
+import { today, useCollection, type Row } from './store';
 import type { HealthRecord } from './devices';
 
 type Nutrient = Row & { date: string; kcal: number };
@@ -115,7 +115,7 @@ export function Dashboard({ profile, settings, navigate, active }: { profile: Pr
   const hidden = settings.hidden ?? [];
   function applyPreset(key:DashboardPreset){
     setCustomizeError('');
-    void putRecord('settings',{...settings,dashboard:presetOrder(key,dashboardKeys)}).catch(()=>setCustomizeError('Не удалось сохранить расположение карточек.'));
+    void updateSettings({dashboard:presetOrder(key,dashboardKeys)}).catch(()=>setCustomizeError('Не удалось сохранить расположение карточек.'));
   }
   let hint = 'Запишите сон или самочувствие, чтобы увидеть персональную сводку восстановления.';
   if (dayWellness?.energy !== undefined && dayWellness.energy <= 2) {
@@ -148,7 +148,7 @@ export function Dashboard({ profile, settings, navigate, active }: { profile: Pr
     {settings.quickActions !== false && <section className="quick-actions" aria-label="Быстрые действия">{actions.map(action => <button type="button" className="quick-action" key={action.page} onClick={() => navigate(action.page)}><span className={'metric-icon ' + action.tone}><action.icon size={19}/></span><span>{action.label}</span></button>)}</section>}
     <div className="row between section-heading"><h2>Сегодня</h2><button className="btn subtle" aria-expanded={customize} onClick={() => setCustomize(!customize)}><Settings2 size={17}/> Карточки</button></div>
     {customize && <section className="panel stack dashboard-presets"><h3>Расположение карточек</h3><div className="pill-list">{Object.entries(dashboardPresets).map(([key,preset])=><button type="button" className="chip" key={key} onClick={()=>applyPreset(key as DashboardPreset)}>{preset.label}</button>)}</div><p className="muted">Готовый порядок не меняет скрытые показатели. Можно настроить каждую карточку ниже.</p></section>}
-    {customize && <DashboardOrder keys={keys} hidden={hidden} names={names} onChange={patch => { setCustomizeError(''); void putRecord('settings', { ...settings, ...patch }).catch(() => setCustomizeError('Не удалось сохранить расположение карточек.')); }}/>}
+    {customize && <DashboardOrder keys={keys} hidden={hidden} names={names} onChange={patch => { setCustomizeError(''); void updateSettings(patch).catch(() => setCustomizeError('Не удалось сохранить расположение карточек.')); }}/>}
     {customizeError && <p className="error" role="alert">{customizeError}</p>}
     <div className="dashboard-body">
     <div className="metric-grid">

@@ -22,10 +22,13 @@ export interface EquipmentPhoto {
   name: string
   filename: string
   author: string
-  license: 'CC0 1.0' | 'CC BY 2.0' | 'CC BY-SA 3.0' | 'CC BY-SA 4.0'
+  license: 'CC0 1.0' | 'CC BY 2.0' | 'CC BY 4.0' | 'CC BY-SA 3.0' | 'CC BY-SA 4.0'
 }
 
 export const equipmentPhotos: readonly EquipmentPhoto[] = [
+  { id: 'power-rack', name: 'Силовая рама', filename: 'Power Rack.JPG', author: 'Wissembourg', license: 'CC BY-SA 3.0' },
+  { id: 'pull-up', name: 'Турник', filename: 'Pull-up bar.JPG', author: 'Santeri Viinamäki', license: 'CC BY 4.0' },
+  { id: 'kettlebells', name: 'Гири', filename: 'Kettlebells for a workout.jpg', author: 'Lululemon Athletica', license: 'CC BY 2.0' },
   { id: 'dumbbells', name: 'Гантели', filename: 'Fitness dumbbell marked with a green logo resting on a gym rack.jpg', author: 'Shixart1985', license: 'CC BY 2.0' },
   { id: 'barbell', name: 'Штанга', filename: 'Olympic barbell.jpg', author: 'Tomáš Pilík', license: 'CC BY-SA 3.0' },
   { id: 'lat-pulldown', name: 'Верхний блок', filename: 'Diverging Lat Pulldown Machine.jpg', author: 'Teddyhtsai', license: 'CC0 1.0' },
@@ -40,6 +43,7 @@ export const equipmentPhotos: readonly EquipmentPhoto[] = [
 export const licenseUrls: Record<EquipmentPhoto['license'], string> = {
   'CC0 1.0': 'https://creativecommons.org/publicdomain/zero/1.0/',
   'CC BY 2.0': 'https://creativecommons.org/licenses/by/2.0/',
+  'CC BY 4.0': 'https://creativecommons.org/licenses/by/4.0/',
   'CC BY-SA 3.0': 'https://creativecommons.org/licenses/by-sa/3.0/',
   'CC BY-SA 4.0': 'https://creativecommons.org/licenses/by-sa/4.0/',
 }
@@ -48,6 +52,9 @@ export const photoAsset = (p: EquipmentPhoto) => import.meta.env.BASE_URL + 'exe
 
 export function equipmentMatch(exercise: Exercise, id: string) {
   switch(id) {
+    case 'power-rack': return ['bar-squat', 'front-squat', 'rack-pull', 'pin-squat'].includes(exercise.id)
+    case 'pull-up': return ['pull-up', 'chin-up', 'dead-hang', 'scapular-pullup', 'hanging-scapula-hold', 'hanging-knee-raise', 'hanging-leg-raise', 'hanging-hold-knees'].includes(exercise.id)
+    case 'kettlebells': return exercise.equipment === 'Гири'
     case 'dumbbells': return exercise.equipment === 'Гантели'
     case 'barbell': return exercise.equipment === 'Штанга'
     case 'lat-pulldown': return ['lat-pulldown','close-pulldown','supinated-pulldown','unilateral-pulldown'].includes(exercise.id)

@@ -3,7 +3,7 @@ import type { HealthRecord } from '../devices';
 import { useCoach } from '../workouts/Coach';
 import { RecoveryContext } from './RecoveryPro';
 import { AdvancedPanels } from './AdvancedPanels';
-import { newId, putRecord, today, useCollection } from '../store';
+import { newId, patchRecord, putRecord, today, useCollection } from '../store';
 import { activeSeconds, computeRecords, recordLabels, sessionTotals, type PersonalRecord, type WorkoutRow } from '../workouts/engine';
 import { DateField, Empty, JournalForm, Remove, Section, Spark, num, stringValue, useJournalSettings, type Point } from './common';
 import {
@@ -211,6 +211,7 @@ type Event = { id: string; date: string; title: string; kind: string; page: stri
 export function Calendar({ navigate, initialDate }: Props) {
   const [date, setDate] = useState(initialDate ?? today());
   const [month, setMonth] = useState(() => firstOfMonth(initialDate ?? today()));
+  const [weekly, setWeekly] = useState(false);
   const [editing, setEditing] = useState<PlannedWorkout | true | null>(null);
   const workouts = useCollection<WorkoutRow>('workouts');
   const plans = useCollection<PlannedWorkout>('plannedWorkouts');
@@ -222,9 +223,11 @@ export function Calendar({ navigate, initialDate }: Props) {
   const cycle = useCollection<CycleEntry>('cycle');
   const { settings } = useJournalSettings();
   const records = useMemo(() => computeRecords(workouts, manual), [workouts, manual]);
+  const completedPlans = useMemo(() => new Set(workouts.map(row => row.data.planId).filter(Boolean)), [workouts]);
   const events: Event[] = [
     ...workouts.map(item => ({ id: item.id, date: item.date, title: item.data.title, kind: 'Тренировка', page: 'workouts' })),
-    ...plans.map(item => ({ id: item.id, date: item.date, title: item.title, kind: 'По плану', page: 'workouts', plan: item })),
+    ...plans.map(item => ({ id: item.id, date: item.date, title: item.title, kind: completedPlans.has(item.id) ? 'Выполнено по плану'
+      : item.date < today() ? 'Пропущено' : 'Запланировано', page: 'workouts', plan: item })),
     ...logs.map(item => ({ id: item.id, date: item.date, title: formatMinutes(item.minutes), kind: item.kind === 'nap' ? 'Дневной сон' : 'Ночной сон', page: 'sleep' })),
     ...body.map(item => ({ id: item.id, date: item.date, title: 'Параметры тела', kind: 'Замер', page: 'body' })),
     ...wellbeing.map(item => ({ id: item.id, date: item.date, title: item.energy === undefined ? 'Дневник' : `Энергия ${item.energy}/5`, kind: 'Самочувствие', page: 'wellbeing' })),
@@ -234,12 +237,12 @@ export function Calendar({ navigate, initialDate }: Props) {
   ];
   const byDate = groupDates(events);
   const dayEvents = byDate.get(date) ?? [];
-  const firstDay = new Date(month);
+  const firstDay = weekly ? asDate(date) : new Date(month);
   const offset = (firstDay.getDay() + 6) % 7;
   const length = new Date(month.getFullYear(), month.getMonth() + 1, 0).getDate();
-  const cells = Array.from({ length: Math.ceil((offset + length) / 7) * 7 }, (_, index) => {
+  const cells = Array.from({ length: weekly ? 7 : Math.ceil((offset + length) / 7) * 7 }, (_, index) => {
     const day = new Date(firstDay);
-    day.setDate(index - offset + 1);
+    day.setDate(firstDay.getDate() + index - offset);
     return { day, key: today(day), current: day.getMonth() === month.getMonth() };
   });
   function choose(value: string) {
@@ -248,16 +251,17 @@ export function Calendar({ navigate, initialDate }: Props) {
     setEditing(null);
   }
   function move(delta: number) {
-    const next = new Date(month);
-    next.setMonth(next.getMonth() + delta);
+    const next = weekly ? asDate(date) : new Date(month);
+    if (weekly) next.setDate(next.getDate() + delta * 7);
+    else next.setMonth(next.getMonth() + delta);
     choose(today(next));
   }
   return <div className="stack journey">
     <Section title="Активность по дням">
       <div className="journey-calendar-head">
-        <button className="btn" onClick={() => move(-1)} aria-label="Предыдущий месяц">‹</button>
+        <button className="btn" onClick={() => move(-1)} aria-label={weekly ? 'Предыдущая неделя' : 'Предыдущий месяц'}>‹</button>
         <strong>{monthFormat.format(month)}</strong>
-        <button className="btn" onClick={() => move(1)} aria-label="Следующий месяц">›</button>
+        <button className="btn" onClick={() => move(1)} aria-label={weekly ? 'Следующая неделя' : 'Следующий месяц'}>›</button>
       </div>
       <div className="journey-calendar" role="group" aria-label={monthFormat.format(month)}>
         {weekDays.map(day => <span className="muted journey-calendar-week" key={day}>{day}</span>)}
@@ -270,17 +274,23 @@ export function Calendar({ navigate, initialDate }: Props) {
           </button>;
         })}
       </div>
-      <div className="journey-actions"><button className="btn" onClick={() => choose(today())}>Сегодня</button></div>
+      <div className="journey-actions"><button className="btn" onClick={() => choose(today())}>Сегодня</button>
+        <button className="btn" aria-pressed={!weekly} onClick={() => setWeekly(false)}>Месяц</button>
+        <button className="btn" aria-pressed={weekly} onClick={() => setWeekly(true)}>Неделя</button>
+      </div>
     </Section>
     <Section title={formatDate(date, true)} actions={<button className="btn primary" onClick={() => setEditing(true)}>Запланировать тренировку</button>}>
       {editing && <JournalForm key={editing === true ? 'new' : editing.id} onClose={() => setEditing(null)} save={async values => {
         const title = stringValue(values, 'title');
         if (!title) throw new Error('Введите название тренировки.');
-        await putRecord<PlannedWorkout>('plannedWorkouts', {
-          ...(editing === true ? { id: newId() } : editing), date, title, notes: stringValue(values, 'notes') || undefined,
-        });
-        setEditing(null);
+        const plannedDate = stringValue(values, 'date');
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(plannedDate)) throw new Error('Проверьте дату.');
+        const changes = { date: plannedDate, title, notes: stringValue(values, 'notes') || undefined };
+        if (editing === true) await putRecord<PlannedWorkout>('plannedWorkouts', { id: newId(), ...changes });
+        else await patchRecord<PlannedWorkout>('plannedWorkouts', editing.id, changes);
+        choose(plannedDate);
       }}>
+        <label className="field">Дата тренировки<input name="date" type="date" required defaultValue={editing === true ? date : editing.date}/></label>
         <label className="field">Название тренировки<input name="title" maxLength={100} required defaultValue={editing === true ? undefined : editing.title} /></label>
         <label className="field">Заметки<textarea name="notes" maxLength={2000} defaultValue={editing === true ? undefined : editing.notes} /></label>
       </JournalForm>}
@@ -289,6 +299,7 @@ export function Calendar({ navigate, initialDate }: Props) {
         <div className="stack"><small className="muted">{item.kind}</small><strong>{item.title}</strong>{item.plan?.notes && <span>{item.plan.notes}</span>}</div>
         <div className="journey-actions">
           {item.plan ? <>
+            <button className="btn" onClick={() => navigate('workouts?plan=' + encodeURIComponent(item.id))}>{completedPlans.has(item.id) ? 'Открыть результат' : 'Открыть тренировку'}</button>
             <button className="btn" onClick={() => setEditing(item.plan ?? null)}>Изменить</button>
             <Remove collection="plannedWorkouts" id={item.id} />
           </> : <button className="btn" onClick={() => navigate(item.page + '?date=' + encodeURIComponent(date))}>Открыть</button>}

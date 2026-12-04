@@ -2,7 +2,7 @@ import { lazy, useEffect, useState } from 'react';
 import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Bell, Check, ChevronRight, Download, Fingerprint, FolderArchive, MonitorSmartphone, Shield, UserRound } from 'lucide-react';
 import { setScheduledRemindersEnabled } from './reminders';
 import { customPalette } from './design';
-import { deleteAllRecords, putRecord, today, useCollection, writeRecords, type Row } from './store';
+import { deleteAllRecords, patchRecord, putRecord, today, useCollection, writeRecords, type Row } from './store';
 
 const Backup = lazy(() => import('./backup/Backup').then(module => ({ default: module.Backup })));
 const Diagnostics = lazy(() => import('./Diagnostics').then(module => ({ default: module.Diagnostics })));
@@ -31,6 +31,9 @@ export type Settings = Row & {
   dashboardLayout?: 'standard'|'wide'; textSize?: 'normal'|'large'; highContrast?:boolean; lowEffects?:boolean; restSound?:'classic'|'soft'|'bright';
 };
 export const defaultSettings: Settings = { id: 'local', theme: 'Neon', animation: true, glow: 65 };
+export function updateSettings(patch: Partial<Omit<Settings, 'id'>>) {
+  return patchRecord<Settings>('settings', defaultSettings.id, patch, defaultSettings);
+}
 const weekdays = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'];
 const goalOptions = [
   'Набор мышечной массы', 'Развитие силы', 'Эстетичное тело', 'Выносливость',
@@ -238,9 +241,9 @@ export function ProfilePage({ profile, settings, page, navigate }: {
   const live=useCollection('activeWorkout').length>0;
   const update: UpdateProfile = patch => { setMessage(''); setDraft(previous => ({ ...previous, ...patch })); };
   const change = (patch: Partial<Settings>) => {
-    void putRecord('settings', { ...settings, ...patch }).then(async () => {
+    void updateSettings(patch).then(async () => {
       if (patch.reminders !== undefined) await setScheduledRemindersEnabled(patch.reminders);
-    }).catch(() => setMessage('Не удалось применить настройки напоминаний.'));
+    }).catch(() => setMessage('Не удалось применить настройки.'));
   };
   if (page === 'settings') return <div className="stack page-content">
     <div className="page-heading"><p className="eyebrow">ПРОФИЛЬ</p><h1>Настройки</h1></div>

@@ -21,7 +21,7 @@ function refs(kind: TrainingKind, row: Row) {
 export function createTrainingFile(kind: TrainingKind, row: Row, exercises: Exercise[], zip: boolean) {
   const referenced = new Set(refs(kind, row))
   const portable = kind === 'workouts' ? {
-    ...row, data: { ...(row as WorkoutRow).data, rest: undefined, focus: undefined, revision: undefined,
+    ...row, data: { ...(row as WorkoutRow).data, planId: undefined, rest: undefined, focus: undefined, revision: undefined,
       stopwatchStartedAt: undefined, stopwatchSeconds: undefined },
   } : row
   const bundle: TrainingFile = { format: 'makak-fit-training', version: 1, kind, data: {
@@ -54,7 +54,7 @@ export async function readTrainingFile(bytes: Uint8Array): Promise<TrainingFile>
     const workout = row as WorkoutRow
     if (workout.id === 'current' || workout.data.endedAt === undefined) throw new Error('Для обмена нужна завершённая тренировка.')
     const { data: workoutData } = workout
-    for (const field of ['rest', 'focus', 'revision', 'stopwatchStartedAt', 'stopwatchSeconds'] as const) delete workoutData[field]
+    for (const field of ['planId', 'rest', 'focus', 'revision', 'stopwatchStartedAt', 'stopwatchSeconds'] as const) delete workoutData[field]
     const ids = new Set<string>()
     for (const item of workoutData.exercises) for (const id of [item.id, ...item.sets.map(set => set.id)]) {
       if (ids.has(id)) throw new Error('В тренировке повторяются идентификаторы подходов или упражнений.')
@@ -96,13 +96,15 @@ export function trainingImport(file: TrainingFile, local: Dataset, copy: boolean
   return { workouts: [imported], exercises }
 }
 
-export function trainingCsv(row: WorkoutRow) {
-  const headings = ['Дата', 'Тренировка', 'Упражнение', 'Режим', 'Группа', 'Подход', 'Тип', 'Внешний вес (кг)', 'Помощь (кг)', 'Повторы', 'Время (с)', 'Дистанция (км)', 'RIR', 'RPE', 'Отказ', 'Заметка']
-  const rows = row.data.exercises.flatMap(item => item.sets.flatMap((set, i) => set.doneAt === undefined ? [] : [[
+export function trainingCsv(row: WorkoutRow | WorkoutRow[]) {
+  const headings = ['Дата', 'Тренировка', 'Упражнение', 'Режим', 'Группа', 'Подход', 'Тип', 'Внешний вес (кг)', 'Помощь (кг)', 'Повторы', 'Время (с)', 'Дистанция (км)', 'RIR', 'RPE', 'Отказ', 'Заметка',
+    'ID тренировки', 'ID упражнения', 'Сторона', 'Отягощение (кг)', 'Темп', 'Под нагрузкой (с)', 'Негативные повторы']
+  const rows = (Array.isArray(row) ? row : [row]).flatMap(row => row.data.exercises.flatMap(item => item.sets.flatMap((set, i) => set.doneAt === undefined ? [] : [[
     row.date, row.data.title, item.name, item.mode, item.superset, i + 1, set.kind,
     item.mode === 'weight' ? set.kg : undefined, item.mode === 'assisted' ? set.kg : undefined, set.reps, set.seconds,
-    set.distance, set.rir, set.rpe, set.failure ? 'Да' : '', [item.note, set.note].filter(Boolean).join(' · '),
-  ]]))
+    set.distance, set.rir, set.rpe, set.failure ? 'Да' : '', [item.note, set.note].filter(Boolean).join(' · '), row.id, item.exerciseId,
+    set.side, set.addedKg, set.tempo, set.underLoad, set.negatives,
+  ]])))
   const quote = (field: string | number | undefined) => {
     const text = String(field ?? '')
     const safe = typeof field === 'string' && /^(?:\s*[=+\-@＝＋－＠]|[\t\r\n])/.test(text) ? "'" + text : text

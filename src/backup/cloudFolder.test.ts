@@ -1,5 +1,5 @@
 import {describe,it,expect} from 'vitest';
-import {archiveName,folderNamePattern,folderHistory,safeFolderMerge,encryptedSnapshot,snapshotDigest,type SyncFolder} from './cloudFolder';
+import {archiveName,folderNamePattern,folderHistory,safeFolderMerge,encryptedSnapshot,snapshotDigest,type SyncFolder} from './folderSync';
 import {readBackup} from './format';
 const stamp=new Date('2026-03-05T07:08:09.123Z'),uuid='00000000-0000-4000-8000-000000000001';
 describe('Encrypted folder snapshots',()=>{

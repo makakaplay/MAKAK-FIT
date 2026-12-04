@@ -2,8 +2,8 @@ import {useEffect,useRef,useState} from 'react';
 import {Capacitor} from '@capacitor/core';
 import {exportRecords,importRecords,type Dataset} from '../store';
 import {offerDownload} from './download';
-import {portableCollections,portableLabels} from './transfer';
-import {archiveName,encryptedSnapshot,folderHistory,folderPicker,inspectSnapshot,safeFolderMerge,snapshotDigest,writeSnapshot,type SyncFolder} from './cloudFolder';
+import {portableCollections,portableLabels} from './transferReview';
+import {archiveName,encryptedSnapshot,folderHistory,folderPicker,inspectSnapshot,safeFolderMerge,snapshotDigest,writeSnapshot,type SyncFolder} from './folderSync';
 
 const defaults=portableCollections.filter(n=>!['cycle','healthRecords','bodyMeasurements','wellbeing','recommendations'].includes(n));
 const profileName=(data:Dataset)=>String((data.profile?.[0] as {name?:string}|undefined)?.name??'не указан');

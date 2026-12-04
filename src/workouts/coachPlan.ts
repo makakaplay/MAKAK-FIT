@@ -1,7 +1,7 @@
 import type { Exercise } from './catalog';
 import type { Program } from './Programs';
 import type { WorkoutRow } from './engine';
-import { dateOffset,conservativeDraft,type coachAssessment } from './coach';
+import { dateOffset,conservativeDraft,type coachAssessment } from './coachRules';
 
 export type EquipmentMode='home'|'dumbbells'|'gym';
 export type Assessment=ReturnType<typeof coachAssessment>;

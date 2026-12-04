@@ -1,5 +1,7 @@
 # MAKAK FIT 4.1 · Exercise Studio
 
+[Изменения и оценка рабочей сборки для 5.0.0](TRAINING_5_WORKING.md).
+
 [Библиотека и 3D-демонстрации версии 4.1](EXERCISE_STUDIO_4.1.md).
 
 [Изменения и проверка версии 4.0](TRAINING_PRO_4.0.md).

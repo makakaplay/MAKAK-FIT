@@ -1,5 +1,5 @@
 import { describe,it,expect } from 'vitest';
-import { portableSnapshot,reviewTransfer,transferWrites,equalRow } from './transfer';
+import { portableSnapshot,reviewTransfer,transferWrites,equalRow } from './transferReview';
 const old={id:'a',date:'2026-03-05',ml:200};
 const incoming={id:'a',date:'2026-03-05',ml:300};
 describe('Personal Ecosystem',()=>{

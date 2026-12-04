@@ -1,8 +1,9 @@
 import { useRef, useState } from 'react'
-import { newId, putRecord, today, useCollection } from '../store'
+import { exportRecords, importRecords, newId, putRecord, today, useCollection } from '../store'
 import { exerciseCatalog, normalizeExerciseSearch } from './catalog'
 import { Library, useExercises } from './Library'
 import type { Workout } from './engine'
+import { scheduleDates } from './schedule'
 
 export interface PlanItem {
   exerciseId: string
@@ -13,6 +14,7 @@ export interface PlanItem {
   rest: number
   note?: string
   superset?: string
+  warmupSets?: number
 }
 
 export interface Program {
@@ -40,14 +42,30 @@ const starterPlans: [string, string, string, string[], number[]][] = [
   ['home', 'Домашняя тренировка', 'Движения с собственным весом.', ['body-squat','incline-push-up','glute-bridge','dead-bug'], [1,3,5]],
   ['return', 'Возвращение после перерыва', 'Короткая вводная с небольшим количеством подходов.', ['body-squat','incline-push-up','bird-dog'], [2,5]],
   ['conditioning', 'Общая физическая подготовка', 'Сочетание движений на всё тело и лёгкой активности.', ['body-squat','incline-push-up','plank','walking'], [1,4]],
+  ['bands-upper', 'Верх с эспандером', 'Горизонтальный жим и тяга, затем работа на задние дельты. Нужна надёжная точка крепления.', ['band-chest-press','band-row','band-pull-apart','band-curl'], [2,5]],
+  ['bands-lower', 'Ноги с эспандером', 'Работа над отведением бедра и сгибанием колена с низким креплением эспандера.', ['body-squat','band-side-walk','band-leg-curl','standing-calf'], [3,6]],
+  ['dumbbell-home', 'Всё тело с гантелями дома', 'Жим с пола, тяга с опорой и два движения для ног. Наклонная скамья не нужна.', ['db-floor-press','db-row','db-squat','db-rdl'], [1,4]],
+  ['dumbbell-leg-unilateral', 'Ноги с гантелями по одной стороне', 'Выпады, зашагивания на устойчивую опору и подъём таза. Начинайте со слабой стороны.', ['reverse-lunge','db-step-up','db-hip-thrust','db-calf'], [2,5]],
+  ['bench-focus', 'Зал · жим штанги', 'Приоритет жима на горизонтальной скамье. Вспомогательные движения идут после него.', ['bench-press','db-chest-row','incline-bench','rope-pushdown'], [1,4]],
+  ['squat-focus', 'Зал · приседание со штангой', 'Приоритет техники приседа в силовой раме, затем сгибание ног и икры.', ['bar-squat','lying-leg-curl','db-step-up','seated-calf'], [2,5]],
+  ['hinge-focus', 'Зал · задняя цепь', 'Приоритет разгибания таза. Полезно, когда требуется отдельная тренировка тяги и задней поверхности бедра.', ['db-rdl','bar-hip-thrust','seated-leg-curl','side-plank'], [1,4]],
+  ['scapula', 'Турник · контроль лопаток', 'Висы и движения лопаток с ровным темпом. Подходит при доступе к перекладине, где можно контролировать выход из виса.', ['hanging-scapula-hold','scapular-pullup','inverted-row'], [2,5]],
+  ['core-floor', 'Стабилизация корпуса на полу', 'Контроль таза при движении конечностей и боковой упор. Понадобится коврик.', ['dead-bug','bird-dog','side-plank-knees','glute-bridge'], [1,3,5]],
+  ['core-cable', 'Кор со свободным движением рук', 'Удержание позиции против разворота и переноса веса. Нужны блок и место для ходьбы с гирей.', ['pallof-press','suitcase-walk','side-plank'], [2,5]],
+  ['cardio-row-bike', 'Гребля и велотренажёр', 'Два разных кардиотренажёра. Записывайте время каждого блока при разговорном темпе.', ['rowing','stationary-bike'], [1,4]],
+  ['pull-grip', 'Спина и хват с гантелями', 'Тяга с опорой, верх спины и отдельный контроль хвата при переносе веса.', ['db-row','db-reverse-fly','hammer-curl','suitcase-walk'], [2,5]],
 ]
+
+const strengthPlans = new Set(['bench-focus', 'squat-focus'])
 
 export const builtInPrograms: Program[] = starterPlans.map(([id, title, description, exercises, days]) => ({
   id: `starter-${id}`, title, description, days,
-  exercises: exercises.map((exerciseId) => {
+  exercises: exercises.map((exerciseId, index) => {
     const mode = exerciseCatalog.find((exercise) => exercise.id === exerciseId)?.mode
     const countsReps = mode === 'body' || mode === 'weight'
-    return { exerciseId, sets: 2, minReps: countsReps ? 6 : undefined, maxReps: countsReps ? 10 : undefined, rest: 90 }
+    const mainLift = strengthPlans.has(id) && index === 0
+    return { exerciseId, sets: mainLift ? 3 : id === 'cardio-row-bike' ? 1 : 2, warmupSets: mainLift ? 2 : undefined,
+      minReps: countsReps ? (mainLift ? 4 : 6) : undefined, maxReps: countsReps ? (mainLift ? 6 : 10) : undefined, rest: mainLift ? 180 : 90 }
   }),
 }))
 
@@ -61,6 +79,7 @@ export function workoutTemplate(workout: Workout): Program {
       const counts = sets.map((set) => set.reps).filter((value): value is number => typeof value === 'number' && value > 0)
       return {
         exerciseId: exercise.exerciseId, sets: Math.min(20, Math.max(sets.length, 1)),
+        warmupSets: Math.min(10, exercise.sets.filter(set => set.kind === 'warmup').length),
         minReps: counts.length ? Math.min(...counts) : undefined, maxReps: counts.length ? Math.max(...counts) : undefined,
         kg: sets.find((set) => set.kg !== undefined)?.kg, rest: exercise.rest,
         note: exercise.note, superset: exercise.superset,
@@ -83,6 +102,7 @@ function isProgram(value: unknown): value is Program {
       && (item.note === undefined || (typeof item.note === 'string' && item.note.length <= 1000))
       && (item.superset === undefined || (typeof item.superset === 'string' && item.superset.length <= 30))
       && count(item.sets, 1, 20) && count(item.rest, 0, 900)
+      && (item.warmupSets === undefined || count(item.warmupSets, 0, 10))
       && (item.minReps === undefined || count(item.minReps, 1, 999))
       && (item.maxReps === undefined || count(item.maxReps, item.minReps ?? 1, 999))
       && (item.kg === undefined || (typeof item.kg === 'number' && Number.isFinite(item.kg) && item.kg >= 0 && item.kg <= 2000)))
@@ -95,6 +115,8 @@ export function Programs({ start }: { start: (title: string, program?: Program) 
   const [showArchived, setShowArchived] = useState(false)
   const [plan, setPlan] = useState<Program | null>(null)
   const [date, setDate] = useState(today())
+  const [weeks, setWeeks] = useState(0)
+  const [scheduling, setScheduling] = useState(false)
   const [message, setMessage] = useState('')
   const [folder, setFolder] = useState('')
   const [query, setQuery] = useState('')
@@ -124,6 +146,25 @@ export function Programs({ start }: { start: (title: string, program?: Program) 
 
   function updateItem(index: number, changes: Partial<PlanItem>) {
     setEditing((current) => current && ({ ...current, exercises: current.exercises.map((item, position) => position === index ? { ...item, ...changes } : item) }))
+  }
+
+  async function schedule(program: Program) {
+    if (scheduling) return
+    const dates = weeks ? scheduleDates(date, weeks, program.days) : scheduleDates(date, 1, [])
+    if (!dates.length) { setMessage('Проверьте выбранную дату.'); return }
+    setScheduling(true)
+    try {
+      const expected = await exportRecords()
+      const existing = (expected.plannedWorkouts ?? []) as { id: string; date: string; programId?: string }[]
+      const occupied = new Set(existing.filter(item => item.programId === program.id).map(item => item.date))
+      const additions = dates.filter(day => !occupied.has(day)).map(day => ({
+        id: newId(), date: day, title: program.title, notes: program.description, programId: program.id,
+      }))
+      if (additions.length) await importRecords({ plannedWorkouts: additions }, 'update', expected)
+      setPlan(null)
+      setMessage('Добавлено в календарь: ' + additions.length + '. Совпадений: ' + (dates.length - additions.length) + '.')
+    } catch (reason) { setMessage(reason instanceof Error ? reason.message : 'Не удалось сохранить расписание.') }
+    finally { setScheduling(false) }
   }
 
   function moveItem(from: number, to: number) {
@@ -199,6 +240,7 @@ export function Programs({ start }: { start: (title: string, program?: Program) 
           <div className="grid workout-form-grid">
             {([
               ['sets', 'Подходы', 1, 20, 1], ['minReps', 'От повторений', 1, 999, 1],
+              ['warmupSets', 'Разминочные подходы', 0, 10, 1],
               ['maxReps', 'До повторений', item.minReps ?? 1, 999, 1], ['kg', 'Цель, кг', 0, 2000, 0.01],
               ['rest', 'Отдых, с', 0, 900, 1],
             ] as const).map(([field, label, min, max, step]) => (
@@ -239,11 +281,13 @@ export function Programs({ start }: { start: (title: string, program?: Program) 
         {message && <p role="status">{message}</p>}
         {plan && <form className="row workout-actions" onSubmit={(event) => {
           event.preventDefault()
-          void putRecord('plannedWorkouts', { id: newId(), date, title: plan.title, notes: plan.description, programId: plan.id })
-            .then(() => { setPlan(null); setMessage('Тренировка добавлена в календарь.') }).catch(() => setMessage('Не удалось добавить тренировку.'))
+          void schedule(plan)
         }}>
           <label className="field">Дата для «{plan.title}» <input required type="date" value={date} onChange={(event) => setDate(event.target.value)} /></label>
-          <button className="btn primary">Запланировать</button>
+          {plan.days.length > 0 && <label className="field">Повторять по дням программы<select value={weeks} onChange={event => setWeeks(Number(event.target.value))}>
+            <option value={0}>Одна тренировка</option>{[1, 2, 4, 6, 8, 12].map(value => <option key={value} value={value}>{value} нед.</option>)}
+          </select></label>}
+          <button className="btn primary" disabled={scheduling}>Запланировать</button>
           <button className="btn" type="button" onClick={() => setPlan(null)}>Отмена</button>
         </form>}
       </div>
@@ -265,6 +309,7 @@ export function Programs({ start }: { start: (title: string, program?: Program) 
               <details><summary>Упражнения ({program.exercises.length})</summary>
                 <ul>{program.exercises.map((item, index) => <li key={index}>
                   {catalog.find((exercise) => exercise.id === item.exerciseId)?.name ?? 'Упражнение удалено'} · {item.sets} подх.
+                  {Boolean(item.warmupSets) && ' · разминка ' + item.warmupSets}
                   {item.minReps !== undefined && ` · ${item.minReps}${item.maxReps && item.minReps !== item.maxReps ? `–${item.maxReps}` : ''} повт.`}
                   {item.kg !== undefined && ` · ${item.kg} кг`} · {item.rest} с отдыха
                   {item.superset?.trim() && ` · группа ${item.superset.trim()}`}{item.note && ` · ${item.note}`}
@@ -273,7 +318,7 @@ export function Programs({ start }: { start: (title: string, program?: Program) 
               {program.days.length > 0 && <p className="muted">{weekDays.filter(([day]) => program.days.includes(day)).map(([, label]) => label).join(' · ')}</p>}
               <div className="row workout-actions">
                 {!program.archived && <button className="btn primary" onClick={() => start(program.title, program)}>Начать</button>}
-                {!program.archived && <button className="btn" onClick={() => { setPlan(program); window.scrollTo({ top: 0, behavior: 'instant' }) }}>В календарь</button>}
+                {!program.archived && <button className="btn" onClick={() => { setWeeks(0); setPlan(program); window.scrollTo({ top: 0, behavior: 'instant' }) }}>В календарь</button>}
                 {!starter && <button className="btn" onClick={() => { setMessage(''); setEditing(program) }}>Изменить</button>}
                 <button className="btn" onClick={() => { setMessage(''); setEditing({ ...program, id: newId(), title: `${program.title} — копия`, archived: false }) }}>Дублировать</button>
                 <button className="btn" onClick={() => exportTemplate(program)}>Экспорт</button>

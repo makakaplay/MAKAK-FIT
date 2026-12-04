@@ -1,6 +1,6 @@
 import {describe,it,expect} from 'vitest';
 import {schedule,defaultDays,equipmentFromText,allowedEquipment,buildTemplate,reviewCycle} from './coachPlan';
-import {coachAssessment} from './coach';
+import {coachAssessment} from './coachRules';
 import {exerciseCatalog} from './catalog';
 const date='2026-03-02',now=Date.parse(date+'T12:00:00Z');
 const assessment=coachAssessment({date,now,profile:{age:17},history:[],sleeps:[{id:'s',date,start:'2026-03-01T22:00:00Z',end:'2026-03-02T06:00:00Z',minutes:480,kind:'night',source:'manual'}],checkin:{id:'w',date,energy:4,fatigue:1}});

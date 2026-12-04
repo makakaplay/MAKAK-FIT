@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import type { FormEvent } from 'react'
 import { deleteRecord, newId, putRecord, useCollection } from '../store'
-import { exerciseCatalog, exerciseMatches, modes } from './catalog'
+import { exerciseAlternatives, exerciseCatalog, exerciseSearchText, modes, normalizeExerciseSearch } from './catalog'
 import type { Exercise } from './catalog'
 import type { Mode, WorkoutRow } from './engine'
 import { ExerciseHistory } from './TrainingAnalytics'
@@ -20,6 +20,7 @@ interface LibraryProps {
   close?: () => void
   initialExercise?: string
   historyFirst?: boolean
+  alternativeFor?: string
   openWorkout?: (id: string) => void
 }
 
@@ -31,7 +32,7 @@ const emptyExercise: Exercise = {
   mode: 'weight', level: 'Базовый', technique: '', mistakes: '', caution: '', notes: '',
 }
 
-export function Library({ choose, close, initialExercise = '', historyFirst = false, openWorkout }: LibraryProps) {
+export function Library({ choose, close, initialExercise = '', historyFirst = false, alternativeFor, openWorkout }: LibraryProps) {
   const catalog = useExercises()
   const history = useCollection<WorkoutRow>('workouts')
   const saved = useCollection<{id: string; note?: string; favorite?: boolean}>('exerciseFavorites')
@@ -41,6 +42,9 @@ export function Library({ choose, close, initialExercise = '', historyFirst = fa
   const [equipmentVisible, setEquipmentVisible] = useState(false)
   const [photoFilter, setPhotoFilter] = useState('')
   const [equipment, setEquipment] = useState('')
+  const [level, setLevel] = useState('')
+  const [mode, setMode] = useState('')
+  const [movement, setMovement] = useState('')
   const [filter, setFilter] = useState('all')
   const [selectedId, setSelectedId] = useState(initialExercise)
   const [historyOpen, setHistoryOpen] = useState(historyFirst)
@@ -48,12 +52,14 @@ export function Library({ choose, close, initialExercise = '', historyFirst = fa
   const [limit, setLimit] = useState(30)
   const [editing, setEditing] = useState<Exercise | null>(null)
   const [error, setError] = useState('')
-  const lastResult = useMemo(() => {
-    const result = new Map<string, number>()
-    for (const row of history) for (const exercise of row.data.exercises) {
-      if (exercise.sets.some(set => set.doneAt !== undefined)) {
+  const usage = useMemo(() => {
+    const result = new Map<string, { last: number; count: number }>()
+    for (const row of history) {
+      const completed = new Set(row.data.exercises.filter(item => item.sets.some(set => set.doneAt !== undefined)).map(item => item.exerciseId))
+      for (const id of completed) {
+        const previous = result.get(id)
         const time = row.data.endedAt ?? row.data.startedAt
-        result.set(exercise.exerciseId, Math.max(time, result.get(exercise.exerciseId) ?? 0))
+        result.set(id, { last: Math.max(time, previous?.last ?? 0), count: (previous?.count ?? 0) + 1 })
       }
     }
     return result
@@ -63,19 +69,31 @@ export function Library({ choose, close, initialExercise = '', historyFirst = fa
   const activePhoto=equipmentPhotos.find(photo=>photo.id===photoFilter)
   const activeMuscles: readonly string[] | undefined=activeGroup?.muscles
   const favorites = useMemo(()=>new Set(saved.filter(item=>item.favorite).map(item=>item.id)),[saved])
+  const searchIndex = useMemo(() => catalog.map(item => ({ item, text: exerciseSearchText(item) })), [catalog])
+  const movementOptions = useMemo(() => [...new Set(catalog.flatMap(item => item.movement ? [item.movement] : []))].sort(), [catalog])
+  const alternatives = useMemo(() => {
+    const base = catalog.find(item => item.id === alternativeFor)
+    return base ? exerciseAlternatives(catalog, base).slice(0, 4) : []
+  }, [alternativeFor, catalog])
   const filtered = useMemo(()=>{
-    const result = catalog.filter(exercise => (
-      (!activeMuscles || activeMuscles.includes(exercise.muscle))
+    const words = normalizeExerciseSearch(query).split(' ')
+    const result = searchIndex.filter(({ item: exercise, text }) => (
+      exercise.id !== alternativeFor
+      && (!activeMuscles || activeMuscles.includes(exercise.muscle))
       && (!equipment || exercise.equipment === equipment)
+      && (!level || exercise.level === level)
+      && (!mode || exercise.mode === mode)
+      && (!movement || exercise.movement === movement)
       && (!photoFilter || equipmentMatch(exercise,photoFilter))
       && (filter !== 'favorites' || favorites.has(exercise.id))
-      && (filter !== 'recent' || lastResult.has(exercise.id))
+      && (!['recent', 'frequent'].includes(filter) || usage.has(exercise.id))
       && (filter !== 'animated' || hasStudioMotion(exercise.id))
-      && exerciseMatches(exercise, query)
-    ))
-    if (filter === 'recent') result.sort((a,b)=>(lastResult.get(b.id)??0)-(lastResult.get(a.id)??0))
+      && words.every(word => text.includes(word))
+    )).map(({ item }) => item)
+    if (filter === 'recent') result.sort((a, b) => (usage.get(b.id)?.last ?? 0) - (usage.get(a.id)?.last ?? 0))
+    if (filter === 'frequent') result.sort((a, b) => (usage.get(b.id)?.count ?? 0) - (usage.get(a.id)?.count ?? 0))
     return result
-  },[activeMuscles,catalog,equipment,favorites,filter,lastResult,photoFilter,query])
+  }, [activeMuscles, alternativeFor, searchIndex, equipment, favorites, filter, usage, photoFilter, query, level, mode, movement])
   const counts=useMemo(()=>{
     const values=new Map<string,number>()
     for(const entry of catalog)values.set(entry.muscle,(values.get(entry.muscle)??0)+1)
@@ -151,7 +169,7 @@ export function Library({ choose, close, initialExercise = '', historyFirst = fa
       </div>
       {editing.image && <button className="btn" type="button" onClick={() => setEditing({ ...editing, image: undefined })}>Убрать изображение</button>}
       {([
-        ['technique', 'Техника'], ['mistakes', 'Частые ошибки'],
+        ['setup', 'Исходное положение'], ['technique', 'Техника'], ['breathing', 'Дыхание'], ['mistakes', 'Частые ошибки'],
         ['caution', 'Предосторожности'], ['notes', 'Заметка'],
       ] as const).map(([key, title]) => (
         <label className="field" key={key}>{title}<textarea maxLength={1200} value={editing[key] ?? ''}
@@ -167,8 +185,7 @@ export function Library({ choose, close, initialExercise = '', historyFirst = fa
 
   if (selected) {
     const savedDetails = saved.find((favorite) => favorite.id === selected.id)
-    const alternatives = catalog.filter((exercise) => exercise.muscle === selected.muscle && exercise.mode === selected.mode
-      && exercise.id !== selected.id).slice(0, 3)
+    const related = exerciseAlternatives(catalog, selected).filter(item => item.id !== alternativeFor).slice(0, 3)
     const imageIsRaster = selected.image && /^data:image\/(png|jpeg|webp);base64,/.test(selected.image)
     const photo=equipmentPhoto(selected)
     return (
@@ -176,7 +193,7 @@ export function Library({ choose, close, initialExercise = '', historyFirst = fa
         <div className="row workout-actions">
           <button className="btn" onClick={() => openExercise('')}>← К упражнениям</button>
           {close && <button className="btn" onClick={close}>Закрыть</button>}
-          {choose && <button className="btn primary" onClick={() => choose(selected)}>Выбрать</button>}
+          {choose && selected.id !== alternativeFor && <button className="btn primary" onClick={() => choose(selected)}>Выбрать</button>}
           {selected.id.startsWith('custom-') && <button className="btn" onClick={() => setEditing(selected)}>Изменить</button>}
           <button className="btn" aria-pressed={Boolean(savedDetails?.favorite)}
             onClick={() => void putRecord('exerciseFavorites', { ...savedDetails, id: selected.id, favorite: !savedDetails?.favorite })
@@ -186,7 +203,7 @@ export function Library({ choose, close, initialExercise = '', historyFirst = fa
         </div>
         <header className="exercise-detail-title">
           <h1 className="workout-page-title">{selected.name}</h1>
-          {selected.aliases && <p className="muted">{selected.aliases}</p>}
+          {(selected.englishName || selected.aliases) && <p className="muted">{selected.englishName || selected.aliases}</p>}
           <div className="row exercise-attributes"><span>{selected.muscle}</span><span>{selected.equipment}</span><span>{modes[selected.mode]}</span></div>
         </header>
         <div className="row workout-actions">
@@ -206,7 +223,9 @@ export function Library({ choose, close, initialExercise = '', historyFirst = fa
               <img src={photoAsset(photo)} alt={photo.name} loading="lazy" decoding="async"/>
               <figcaption><strong>{photo.name}</strong><PhotoCredit photo={photo}/></figcaption>
             </figure> : <div className="row exercise-gear-name"><Dumbbell size={19} aria-hidden/><strong>{selected.equipment}</strong></div>}
+            {selected.setup && <div className="exercise-instruction"><h2>Исходное положение</h2><p>{selected.setup}</p></div>}
             {selected.technique && <div className="exercise-instruction"><h2>Как выполнять</h2><p>{selected.technique}</p></div>}
+            {selected.breathing && <div className="exercise-instruction"><h2>Дыхание</h2><p>{selected.breathing}</p></div>}
             {selected.mistakes && <details><summary>Частые ошибки</summary><p>{selected.mistakes}</p></details>}
             {selected.caution && <details><summary>Предосторожности</summary><p>{selected.caution}</p></details>}
           </div>
@@ -224,7 +243,7 @@ export function Library({ choose, close, initialExercise = '', historyFirst = fa
           <button className="btn">Сохранить заметку</button>
         </form>
         <h3>Альтернативы</h3>
-        <div className="row workout-actions">{alternatives.map((exercise) => (
+        <div className="row workout-actions">{related.map((exercise) => (
           <button className="btn" key={exercise.id} onClick={() => openExercise(exercise.id)}>{exercise.name}</button>
         ))}</div>
         {selected.id.startsWith('custom-') && <button className="btn danger" onClick={() => {
@@ -249,6 +268,11 @@ export function Library({ choose, close, initialExercise = '', historyFirst = fa
           {close && <button className="btn" onClick={close}>Закрыть</button>}
         </div>
       </div>
+      {choose && alternatives.length > 0 && <div className="stack">
+        <h2>Быстрая замена</h2>
+        <div className="row workout-actions">{alternatives.map(item =>
+          <button type="button" className="btn" key={item.id} onClick={() => choose(item)}>{item.name}</button>)}</div>
+      </div>}
       <div className="exercise-finder">
         <label className="exercise-search"><Search size={20} aria-hidden/>
           <input aria-label="Поиск" placeholder="Поиск упражнения, мышцы или тренажёра" type="search" value={query}
@@ -258,6 +282,20 @@ export function Library({ choose, close, initialExercise = '', historyFirst = fa
           <SlidersHorizontal size={17} aria-hidden/> Оборудование{activePhoto||equipment ? <strong aria-label="Выбран фильтр">•</strong>:null}
         </button>
       </div>
+      <details>
+        <summary>Сложность, движение и тип нагрузки</summary>
+        <div className="grid workout-form-grid">
+          <label className="field">Сложность<select value={level} onChange={event => changeFilters(() => setLevel(event.target.value))}>
+            <option value="">Любая</option>{['Базовый', 'Средний', 'Продвинутый'].map(value => <option key={value}>{value}</option>)}
+          </select></label>
+          <label className="field">Тип движения<select value={movement} onChange={event => changeFilters(() => setMovement(event.target.value))}>
+            <option value="">Любой</option>{movementOptions.map(value => <option key={value}>{value}</option>)}
+          </select></label>
+          <label className="field">Тип нагрузки<select value={mode} onChange={event => changeFilters(() => setMode(event.target.value))}>
+            <option value="">Любой</option>{Object.entries(modes).map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+          </select></label>
+        </div>
+      </details>
 
       <section className="stack exercise-filter-section" aria-label="Группы мышц">
         <div className="row between exercise-filter-heading"><h2>Группы мышц</h2>
@@ -296,7 +334,7 @@ export function Library({ choose, close, initialExercise = '', historyFirst = fa
       <div className="row between exercise-results-title">
         <div><h2>{activeGroup?.label ?? activePhoto?.name ?? 'Упражнения'}</h2><p className="muted" aria-live="polite">Найдено {filtered.length}</p></div>
         <label className="field exercise-collection-select">Подборка<select value={filter} onChange={event=>changeFilters(()=>setFilter(event.target.value))}>
-          <option value="all">Все упражнения</option><option value="animated">С демонстрацией</option><option value="favorites">Избранные</option><option value="recent">Недавно выполненные</option>
+          <option value="all">Все упражнения</option><option value="animated">С демонстрацией</option><option value="favorites">Избранные</option><option value="recent">Недавно выполненные</option><option value="frequent">Часто выполняемые</option>
         </select></label>
       </div>
       {(activeGroup||activePhoto||equipment)&&<div className="row workout-actions exercise-applied-filters">

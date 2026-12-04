@@ -1,5 +1,6 @@
 import type { Mode } from './engine'
 import { trainingProExercises } from './catalogPro'
+import { techniques } from './catalogTechnique'
 
 export interface Exercise {
   id: string
@@ -16,6 +17,9 @@ export interface Exercise {
   notes?: string
   image?: string
   movement?: string
+  englishName?: string
+  setup?: string
+  breathing?: string
 }
 
 const noGear = 'Без оборудования'
@@ -400,13 +404,23 @@ function movementOf(id: string, name: string) {
   return 'Движение и стабилизация'
 }
 
-export const exerciseCatalog = [...originalCatalog, ...trainingProExercises]
+export const exerciseCatalog = [...originalCatalog, ...trainingProExercises, ...techniques]
+
+export function exerciseSearchText(exercise: Exercise) {
+  return normalizeExerciseSearch([exercise.name, exercise.id, exercise.aliases, exercise.englishName,
+    exercise.muscle, exercise.secondary, exercise.equipment, exercise.movement].join(' '))
+}
 
 export function exerciseMatches(exercise: Exercise, query: string) {
-  const words = normalizeExerciseSearch(query).split(' ').filter(Boolean)
-  const haystack = normalizeExerciseSearch([exercise.name, exercise.id, exercise.aliases,
-    exercise.muscle, exercise.secondary, exercise.equipment, exercise.movement].join(' '))
-  return words.every(word => haystack.includes(word))
+  const search = exerciseSearchText(exercise)
+  return normalizeExerciseSearch(query).split(' ').every(word => search.includes(word))
+}
+
+export function exerciseAlternatives(catalog: Exercise[], exercise: Exercise) {
+  return catalog.filter(item => item.id !== exercise.id && item.muscle === exercise.muscle && item.mode === exercise.mode)
+    .sort((a, b) => Number(b.movement === exercise.movement) - Number(a.movement === exercise.movement)
+      || Number(b.equipment === exercise.equipment) - Number(a.equipment === exercise.equipment)
+      || a.name.localeCompare(b.name, 'ru'))
 }
 
 export const modes: Record<Mode, string> = {
