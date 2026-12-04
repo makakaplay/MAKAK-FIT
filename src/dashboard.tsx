@@ -85,7 +85,7 @@ export function Dashboard({ profile, settings, navigate, active }: { profile: Pr
   const dayWellness = wellbeing.filter(row => row.date === date).at(-1);
   const steps = dailySteps(devices, date);
   const minor = profile.age !== undefined && profile.age < 18;
-  const displayCalories = nutritionSettings?.showCalories !== false && !nutritionSettings?.hideCalories && !minor;
+  const displayCalories = profile.age !== undefined && !minor && nutritionSettings?.showCalories !== false && !nutritionSettings?.hideCalories;
   const showWeight = !minor && !nutritionSettings?.hideBodyCharts;
   const cards = {
     workouts: { icon: Dumbbell, tone: 'violet', value: totalWeek ? number(totalWeek) : '—', foot: totalWeek ? 'За последние 7 дней' : 'Запишите первую тренировку', page: 'workouts' },

@@ -66,8 +66,12 @@ test('female profile, all themes, offline journals and planning', async ({ conte
   await expect(cycle.locator('.journey-list-row').getByText('Заметка о самочувствии', { exact: true })).toBeVisible();
 
   await page.goto('./#recovery');
-  await expect(page.getByRole('heading', { name: 'Умеренная усталость' })).toBeVisible();
-  await expect(page.getByText('Вы отметили низкую энергию.', { exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Консервативный режим' })).toBeVisible();
+  await expect(page.getByText('Низкая энергия.', { exact: true })).toBeVisible();
+  await page.goto('./#coach');
+  await expect(page.getByRole('heading', { name: 'Тренер MAKAK' })).toBeVisible();
+  await expect(page.getByText('Низкая энергия.', { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Сохранить черновик' })).toHaveCount(0);
   await page.goto('./#calendar?date=2026-04-04');
   await page.getByRole('button', { name: 'Запланировать тренировку' }).click();
   await page.getByLabel('Название тренировки').fill('Тренировка с резинками');

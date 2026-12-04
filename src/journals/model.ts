@@ -1,9 +1,9 @@
 import type { Row } from '../store';
 import type { HealthRecord } from '../devices';
 
-export type NutritionValues = { kcal: number; protein: number; fat: number; carbs: number; fiber?: number };
+export type NutritionValues = { kcal: number; protein: number; fat: number; carbs: number; fiber?: number; calciumMg?: number; ironMg?: number };
 export type Food = Row & NutritionValues & { name: string; brand?: string; barcode?: string; source?: string };
-export type MealEntry = Row & NutritionValues & { date: string; meal: string; name: string; grams: number; productId?: string; brand?: string; photo?: string };
+export type MealEntry = Row & NutritionValues & { date: string; meal: string; name: string; grams: number; productId?: string; brand?: string; source?: string; photo?: string };
 export type RecipeIngredient = { food: Food; grams: number };
 export type Recipe = Row & { name: string; yieldGrams: number; ingredients: RecipeIngredient[]; notes?: string };
 export type WaterEntry = Row & { date: string; ml: number };
@@ -67,6 +67,8 @@ export function foodPortion(food: NutritionValues, grams: number): NutritionValu
     fat: food.fat * scale,
     carbs: food.carbs * scale,
     fiber: food.fiber === undefined ? undefined : food.fiber * scale,
+    calciumMg: food.calciumMg === undefined ? undefined : food.calciumMg * scale,
+    ironMg: food.ironMg === undefined ? undefined : food.ironMg * scale,
   };
 }
 
@@ -77,7 +79,9 @@ export function totals(portions: readonly NutritionValues[]): NutritionValues {
     fat: sum.fat + portion.fat,
     carbs: sum.carbs + portion.carbs,
     fiber: sum.fiber === undefined || portion.fiber === undefined ? undefined : sum.fiber + portion.fiber,
-  }), { kcal: 0, protein: 0, fat: 0, carbs: 0, fiber: 0 });
+    calciumMg: sum.calciumMg === undefined || portion.calciumMg === undefined ? undefined : sum.calciumMg + portion.calciumMg,
+    ironMg: sum.ironMg === undefined || portion.ironMg === undefined ? undefined : sum.ironMg + portion.ironMg,
+  }), { kcal: 0, protein: 0, fat: 0, carbs: 0, fiber: 0, calciumMg: 0, ironMg: 0 });
 }
 
 export function recipeFood(recipe: Recipe): Food {
@@ -224,4 +228,8 @@ export function recoveryAssessment(checkin: WellbeingEntry | null, sleeps: reado
 
 export function privateChart(profile: JournalProfile | undefined, hidden: boolean | undefined) {
   return hidden ?? (profile?.age !== undefined && profile.age < 18);
+}
+
+export function hideEnergy(profile: JournalProfile | undefined, hidden: boolean | undefined) {
+  return profile?.age === undefined || profile.age < 18 || hidden === true;
 }

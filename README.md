@@ -1,4 +1,6 @@
-# MAKAK FIT 1.4 · Intelligent Coach
+# MAKAK FIT 1.5 · Nutrition PRO
+
+Питание, источники и ограничения: [NUTRITION_1.5.md](NUTRITION_1.5.md).
 
 Локальный помощник и правила: [COACH_1.4.md](COACH_1.4.md).
 

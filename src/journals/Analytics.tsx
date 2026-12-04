@@ -5,7 +5,7 @@ import { newId, putRecord, today, useCollection } from '../store';
 import { activeSeconds, computeRecords, recordLabels, sessionTotals, type PersonalRecord, type WorkoutRow } from '../workouts/engine';
 import { DateField, Empty, JournalForm, Remove, Section, Spark, num, stringValue, useJournalSettings, type Point } from './common';
 import {
-  average, combinedSleep, descending, formatDate, formatMinutes, groupDates, privateChart, totals,
+  average, combinedSleep, descending, formatDate, formatMinutes, groupDates, hideEnergy, privateChart, totals,
   type BodyEntry, type CycleEntry, type JournalProfile, type MealEntry, type PlannedWorkout, type SleepEntry, type WaterEntry, type WellbeingEntry,
 } from './model';
 
@@ -52,7 +52,7 @@ export function Progress({ navigate }: Props) {
   const [start, setStart] = useState(() => daysAgo(6));
   const [end, setEnd] = useState(today);
   const [lift, setLift] = useState('');
-  const hidden = privateChart(profile, settings.hideCalories);
+  const hidden = hideEnergy(profile, settings.hideCalories);
   const hiddenBody = privateChart(profile, settings.hideBodyCharts);
   const imperial = profile?.units === 'imperial';
   const weightLabel = (value: number) => num.format(imperial ? value * weightFactor : value) + (imperial ? ' фунт.' : ' кг');

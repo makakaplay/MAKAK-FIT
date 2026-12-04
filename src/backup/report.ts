@@ -91,7 +91,7 @@ function renderReport(data: Dataset, createdAt: string, workouts: WorkoutRow[], 
   const average = nights.length && Math.round(nights.reduce((total, entry) => total + entry.minutes, 0) / nights.length)
   const hidden = (data.journalSettings?.[0] as { hideBodyCharts?: boolean } | undefined)?.hideBodyCharts
   const hideWeight = hidden ?? (profile?.age !== undefined && profile.age < 18)
-  const hideCalories = (data.journalSettings?.[0] as { hideCalories?: boolean } | undefined)?.hideCalories
+  const hideCalories = profile?.age === undefined || profile.age < 18 || (data.journalSettings?.[0] as { hideCalories?: boolean } | undefined)?.hideCalories === true
   const date = new Intl.DateTimeFormat('ru', { dateStyle: 'long', timeStyle: 'short' }).format(new Date(createdAt))
   const days = new Map<string, { kcal: number; protein: number; fat: number; carbs: number }>()
   for (const entry of nutrition) {
@@ -136,8 +136,8 @@ export function reportFiles(data: Dataset, createdAt: string) {
   const health = rows<HealthRecord>(data, 'healthRecords')
   const healthHeaders = ['ID', 'Показатель', 'Начало', 'Окончание', 'Значение', 'Единица', 'Источник', 'Устройство / приложение', 'ID источника', 'Время импорта']
   const healthRow = (row: HealthRecord) => [row.id, row.key, row.start, row.end, row.value, row.unit, row.source, row.origin, row.recordId, row.importedAt]
-  const nutritionHeaders = ['Ккал', 'Белки, г', 'Жиры, г', 'Углеводы, г', 'Клетчатка, г']
-  const nutritionRow = (row: Food | MealEntry) => [row.kcal, row.protein, row.fat, row.carbs, row.fiber]
+  const nutritionHeaders = ['Ккал', 'Белки, г', 'Жиры, г', 'Углеводы, г', 'Клетчатка, г', 'Кальций, мг', 'Железо, мг']
+  const nutritionRow = (row: Food | MealEntry) => [row.kcal, row.protein, row.fat, row.carbs, row.fiber, row.calciumMg, row.ironMg]
   const details = workouts.flatMap(workout => workout.data.exercises.flatMap(exercise => exercise.sets.map(set =>
     [workout.id, workout.date, exercise.id, exercise.exerciseId, exercise.name, exercise.superset, set.id, set.kind, set.kg,
       set.reps, set.seconds, set.distance, set.rir, set.rpe, set.side, iso(set.doneAt), set.note])))
@@ -156,8 +156,8 @@ export function reportFiles(data: Dataset, createdAt: string) {
     ['personal_records.csv', csv(['ID', 'Дата', 'ID упражнения', 'Упражнение', 'Показатель', 'Значение', 'Единица', 'Вес, кг', 'Повторения', 'Источник', 'ID тренировки'],
       records.map(row => [row.id, row.date, row.exerciseId, row.exercise, recordLabels[row.kind]?.[0], row.value, recordLabels[row.kind]?.[1],
         row.kg, row.reps, row.source, row.workoutId]))],
-    ['nutrition.csv', csv(['ID', 'Дата', 'Приём пищи', 'Продукт', 'Бренд', 'Масса порции, г', ...nutritionHeaders], rows<MealEntry>(data, 'nutrition').map(row =>
-      [row.id, row.date, row.meal, row.name, row.brand, row.grams, ...nutritionRow(row)]))],
+    ['nutrition.csv', csv(['ID', 'Дата', 'Приём пищи', 'Продукт', 'Бренд', 'Масса порции, г', ...nutritionHeaders, 'Источник'], rows<MealEntry>(data, 'nutrition').map(row =>
+      [row.id, row.date, row.meal, row.name, row.brand, row.grams, ...nutritionRow(row), row.source]))],
     ['products.csv', csv(['ID', 'Продукт', 'Бренд', 'Штрихкод', 'Источник', ...nutritionHeaders.map(header => header + ' на 100 г')],
       rows<Food>(data, 'products').map(row => [row.id, row.name, row.brand, row.barcode, row.source, ...nutritionRow(row)]))],
     ['water.csv', csv(['ID', 'Дата', 'Вода, мл'], rows<WaterEntry>(data, 'water').map(row => [row.id, row.date, row.ml]))],

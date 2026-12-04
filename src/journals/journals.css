@@ -100,3 +100,9 @@
 .journey-bars button span { border-radius: 6px 6px 3px 3px; }
 .journey-tabs .btn[aria-pressed=true] { box-shadow: inset 0 -2px var(--accent); }
 .journey-day { border-radius: 10px; }
+
+/* Nutrition PRO */
+.nutrition-calendar { display: grid; grid-template-columns: repeat(7,minmax(0,1fr)); gap: .35rem; }
+.nutrition-calendar span { min-height: 34px; display:grid; place-items:center; background:var(--surface); border:1px solid var(--line); border-radius:8px; color:var(--muted); font-variant-numeric:tabular-nums; }
+.nutrition-calendar span.logged { background:color-mix(in srgb,var(--accent) 15%,var(--surface)); border-color:var(--accent); color:var(--text); font-weight:800; }
+.journey-inset a { color:var(--cyan); text-decoration:underline; }
