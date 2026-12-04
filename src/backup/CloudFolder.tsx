@@ -37,7 +37,7 @@ export function CloudFolder(){
   async function run(action:()=>Promise<void>){
     if(guard.current)return;
     guard.current=true;setBusy(true);setNotice('');
-    try{await action()}catch(error){if(alive.current){setNotice(error instanceof Error?error.message:'Операция не выполнена.');setAutomatic(false)}}
+    try{await action()}catch(error){if(alive.current){setNotice(error instanceof Error?error.message:'Операция не выполнена.');stop()}}
     finally{guard.current=false;if(alive.current)setBusy(false)}
   }
   function stop(){
@@ -96,9 +96,10 @@ export function CloudFolder(){
         <label className="field">Пароль выбранного снимка<input type="password" autoComplete="off" maxLength={200} disabled={busy} value={readPassword} onChange={e=>setReadPassword(e.target.value)}/></label>
         <button className="btn align-start" type="button" disabled={busy||!chosen||readPassword.length<12} onClick={()=>void run(async()=>{
           setReview(undefined);setOwner(false);
+          const generation=session.current;
           const preview=await inspectSnapshot(folder,chosen,readPassword);
           const local=await exportRecords();
-          if(!alive.current||document.hidden)return;
+          if(!alive.current||document.hidden||generation!==session.current)return;
           setReview({incoming:preview.data,local,name:chosen});setReadPassword('');
         })}>Проверить снимок</button>
         {review&&result&&<>

@@ -10,6 +10,7 @@ import { retryStore, useCollection, useStoreError, useStoreReady, type Row } fro
 import { Reminders, useNativeRestNotification } from './reminders';
 import { RouteBoundary } from './RouteBoundary';
 import { useRouteMotion } from './uiMotion';
+import { APP_VERSION } from './version';
 
 const Workouts = lazy(() => import('./workouts/Workouts').then(module => ({ default: module.Workouts })));
 const Journals = lazy(() => import('./journals/Journals').then(module => ({ default: module.Journals })));
@@ -125,9 +126,10 @@ function App() {
     window.addEventListener('hashchange', changed);
     return () => window.removeEventListener('hashchange', changed);
   }, []);
+  const hasActiveWorkout=!!live;
   useEffect(() => {
     let hiddenAt = document.visibilityState === 'hidden' ? Date.now() : 0;
-    const lock = () => { if (!live && localStorage.getItem('makak-pin')) { setMenu(false); setLocked(true); } };
+    const lock = () => { if (!hasActiveWorkout && localStorage.getItem('makak-pin')) { setMenu(false); setLocked(true); } };
     const visibility = () => {
       if (document.visibilityState === 'hidden') hiddenAt = Date.now();
       else {
@@ -138,7 +140,7 @@ function App() {
     document.addEventListener('visibilitychange',visibility);
     window.addEventListener('makak-lock-now',lock);
     return () => {document.removeEventListener('visibilitychange',visibility);window.removeEventListener('makak-lock-now',lock);};
-  }, [live, settings.lockAfterBackground]);
+  }, [hasActiveWorkout, settings.lockAfterBackground]);
   function navigate(next: string) { setMenu(false); navigation(next); }
   if (!ready) return <main className="onboard-shell"><section className="panel stack onboard-card"><Brand/>{error ? <><p role="alert">{error}</p><button className="btn" onClick={() => void retryStore()}>Повторить</button></> : <Loading/>}</section></main>;
   if (locked && profile) return <Lock unlock={() => setLocked(false)}/>;
@@ -152,12 +154,12 @@ function App() {
       <div className="side-top"><a href="#home" aria-label="MAKAK FIT, главная" onClick={() => setMenu(false)}><Brand/></a><button type="button" ref={menuClose} className="icon-btn menu-close" aria-label="Закрыть меню" onClick={() => {setMenu(false);menuToggle.current?.focus({preventScroll:true});}}><X size={21}/></button></div>
       <nav aria-label="Основное меню" className="side-nav">{primary.map(nav)}</nav>
       <nav aria-label="Другие разделы" className="side-nav secondary"><p className="eyebrow">ДНЕВНИК И ДАННЫЕ</p>{secondary.map(nav)}</nav>
-      <div className="side-footer"><span className="signal"/> Хранение на устройстве</div>
+      <div className="side-footer"><span className="signal"/> Хранение на устройстве <span className="app-version">v{APP_VERSION}</span></div>
     </aside>
     <button className={'menu-overlay'+(menu?' open':'')} tabIndex={-1} aria-hidden={!menu} aria-label="Закрыть боковое меню" onClick={() => {setMenu(false);menuToggle.current?.focus({preventScroll:true});}}/>
     <div className="workspace">
       <header className="topbar"><div className="top-brand"><button type="button" ref={menuToggle} className="icon-btn menu-toggle" aria-label="Открыть меню" aria-controls="app-sidebar" aria-expanded={menu} onClick={() => setMenu(!menu)}><Menu size={23}/></button><a href="#home"><Brand/></a></div>
-        <span className="app-kicker">FITNESS <span>&amp;</span> RECOVERY</span>
+        <span className="app-kicker">FITNESS <span>&amp;</span> RECOVERY <span className="app-version">v{APP_VERSION}</span></span>
         <div className="row top-actions"><button className="icon-btn" aria-label="Напоминания" onClick={() => navigate('reminders')}><Bell size={20}/></button><button className="top-avatar" aria-label="Профиль" onClick={() => navigate('profile')}><img src={art(profile.avatar ?? profile.interface)} alt=""/></button></div>
       </header>
       <main id="app-content" tabIndex={-1} className="app-content">

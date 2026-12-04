@@ -50,3 +50,15 @@ it('applies selected updates atomically and refuses a stale snapshot without del
   await deleteRecord('water',first.id);
   await deleteRecord('water',second.id);
 });
+
+it('patches individual fields without restoring deleted records or losing other changes',async()=>{
+  const {putRecord,patchRecord,deleteRecord,exportRecords}=await import('./store');
+  type Item={id:string;kind:string;name:string;quantity:string;checked:boolean};
+  const item:Item={id:'shopping-regression',kind:'shopping-item',name:'Суп',quantity:'1 упаковка',checked:false};
+  await putRecord('recommendations',item);
+  await Promise.all([patchRecord<Item>('recommendations',item.id,{checked:true}),patchRecord<Item>('recommendations',item.id,{quantity:'2 упаковки'})]);
+  expect((await exportRecords()).recommendations?.find(r=>r.id===item.id)).toEqual({...item,checked:true,quantity:'2 упаковки'});
+  await deleteRecord('recommendations',item.id);
+  await expect(patchRecord<Item>('recommendations',item.id,{checked:false})).rejects.toThrow('Запись уже удалена');
+  expect((await exportRecords()).recommendations?.some(r=>r.id===item.id)??false).toBe(false);
+});

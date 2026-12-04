@@ -1,5 +1,5 @@
 import {useMemo,useRef,useState} from 'react';
-import {deleteRecord,newId,putRecord,today,useCollection,writeRecords} from '../store';
+import {deleteRecord,newId,patchRecord,putRecord,today,useCollection,writeRecords} from '../store';
 import {Empty,JournalForm,Section,message,stringValue} from './common';
 import {formatDate,recipeFood,type Food,type Recipe} from './model';
 import {isMealPlan,isShoppingItem,mealPlanSchema,shoppingSchema,matchesFood,normalText,shiftDate,shoppingNames,type MealPlan,type ShoppingItem} from './menuPlan';
@@ -80,9 +80,10 @@ export function MenuPlanner({catalog,recipes,mealNames=[]}:{catalog:Food[];recip
 }
 function ShoppingRow({item,busy,run}:{item:ShoppingItem;busy:boolean;run:(action:()=>Promise<void>)=>Promise<void>}){
   const [quantity,setQuantity]=useState(item.quantity);
-  const [optimistic,setOptimistic]=useState<boolean|null>(null);
-  return <div className={'shopping-row'+(item.checked?' purchased':'')}>
-    <label className="check"><input type="checkbox" checked={optimistic??item.checked} disabled={busy} onChange={e=>{const checked=e.target.checked;setOptimistic(checked);void run(()=>putRecord('recommendations',{...item,checked})).finally(()=>setOptimistic(null))}}/><strong>{item.name}</strong></label>
-    <div className="row"><label className="field">Количество<input value={quantity} maxLength={80} onChange={e=>setQuantity(e.target.value)}/></label><button className="btn" type="button" disabled={busy||quantity.trim()===item.quantity} onClick={()=>void run(()=>putRecord('recommendations',{...item,quantity:quantity.trim()}))}>Сохранить</button><button type="button" className="btn danger" aria-label={'Удалить покупку: '+item.name} disabled={busy} onClick={()=>void run(()=>deleteRecord('recommendations',item.id))}>×</button></div>
+  const [pending,setPending]=useState(false);
+  return <div className={'shopping-row'+(item.checked?' purchased':'')} aria-busy={pending||busy}>
+    <label className="check"><input type="checkbox" checked={item.checked} disabled={busy||pending} onChange={e=>{const checked=e.target.checked;setPending(true);void run(()=>patchRecord<ShoppingItem>('recommendations',item.id,{checked})).finally(()=>setPending(false))}}/><strong>{item.name}</strong></label>
+    {pending&&<small role="status" className="muted">Сохраняем отметку…</small>}
+    <div className="row"><label className="field">Количество<input value={quantity} maxLength={80} onChange={e=>setQuantity(e.target.value)}/></label><button className="btn" type="button" disabled={busy||quantity.trim()===item.quantity} onClick={()=>void run(()=>patchRecord<ShoppingItem>('recommendations',item.id,{quantity:quantity.trim()}))}>Сохранить</button><button type="button" className="btn danger" aria-label={'Удалить покупку: '+item.name} disabled={busy} onClick={()=>void run(()=>deleteRecord('recommendations',item.id))}>×</button></div>
   </div>;
 }

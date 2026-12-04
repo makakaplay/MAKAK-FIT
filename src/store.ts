@@ -275,6 +275,24 @@ export function putRecord<T extends Row>(collection: string, row: T) {
   return writeRecords([{ collection, row }]);
 }
 
+// Update a single existing row inside one read/write transaction, preserving
+// fields changed elsewhere. A deleted row must never be recreated by an edit.
+export async function patchRecord<T extends Row>(collection:string,id:string,patch:Partial<Omit<T,'id'>>){
+  if(!supported.has(collection)||!idSchema.safeParse(id).success)throw Error('Некорректный идентификатор.');
+  if(Object.hasOwn(patch,'id'))throw Error('Идентификатор записи нельзя изменить.');
+  validateTree(patch);
+  let missing=false;
+  await mutate(store=>{
+    const current=store.get([collection,id]);
+    current.onsuccess=()=>{
+      if(!current.result){missing=true;return}
+      const entry=current.result as Entry;
+      store.put({...entry,row:{...entry.row,...patch,id}});
+    };
+  },[collection]);
+  if(missing)throw Error('Запись уже удалена. Обновите список.');
+}
+
 export function deleteRecord(collection: string, id: string) {
   return writeRecords([], [{ collection, id }]);
 }

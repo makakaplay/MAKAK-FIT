@@ -15,6 +15,8 @@ test('female profile, all themes, offline journals and planning', async ({ conte
   }
   await page.getByRole('button', { name: 'Открыть приложение', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Привет, Лена.' })).toBeVisible();
+  await page.goto('./#settings');
+  await expect(page.getByRole('heading',{name:'О приложении · 3.0.0'})).toBeVisible();
 
   await page.goto('./#settings');
   const themes = ['AMOLED', 'Arctic', 'Rose', 'Ocean', 'Crimson', 'Forest', 'Gold', 'Graphite', 'Aurora', 'Copper', 'Custom', 'Neon'];
@@ -43,6 +45,7 @@ test('female profile, all themes, offline journals and planning', async ({ conte
   for(const width of [320,768,1440]){
     await page.setViewportSize({width,height:900});
     await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1)).toBe(true);
+    await page.screenshot({path:test.info().outputPath('signature-dashboard-'+width+'.png'),fullPage:true,animations:'disabled'});
   }
   await expect.poll(() => page.evaluate(() => Boolean(navigator.serviceWorker.controller))).toBe(true);
   await context.setOffline(true);
@@ -125,6 +128,8 @@ test('female profile, all themes, offline journals and planning', async ({ conte
   await expect(shopping).toBeVisible();
   await shopping.getByRole('checkbox').click();
   await expect(shopping.getByRole('checkbox')).toBeChecked();
+  await expect(shopping).toHaveAttribute('aria-busy','false');
+  await expect(page.getByText('Куплено: 1 из 1',{exact:true})).toBeVisible();
   await page.reload();
   await page.getByRole('button',{name:'Меню и покупки',exact:true}).click();
   await expect(page.locator('.shopping-row').filter({hasText:'Суп'}).getByRole('checkbox')).toBeChecked();

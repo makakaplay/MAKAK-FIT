@@ -360,3 +360,9 @@ button.selected,.chip.selected { color: var(--text); background: color-mix(in sr
 @media(max-width:360px) {
   :root[data-text-size=large] .metric-grid { grid-template-columns:minmax(0,1fr); }
 }
+
+/* Signature Edition: small build marker and final overflow guards. */
+.app-version { font-size:.68rem;letter-spacing:0;font-variant-numeric:tabular-nums;color:var(--muted);white-space:nowrap; }
+.side-footer .app-version { margin-inline-start:auto; }
+.dashboard-body,.route-surface,.page-content,.device-list,.shopping-row { min-width:0; }
+@media(max-width:475px){.hero-edition{font-size:.52rem;letter-spacing:.12em}.side-footer .app-version{margin-inline-start:0}}

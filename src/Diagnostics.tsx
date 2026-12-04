@@ -1,7 +1,7 @@
 import { useEffect,useState } from 'react';
 import { Capacitor } from '@capacitor/core';
 import { collectionNames,exportRecords } from './store';
-import { APP_VERSION } from './backup/format';
+import { APP_VERSION } from './version';
 
 export function Diagnostics() {
   const [report,setReport]=useState<{records:number;collections:number;usage?:number;quota?:number;persistent?:boolean}|null>(null);
@@ -29,7 +29,7 @@ export function Diagnostics() {
   }
   return <section className="panel stack">
     <h2>О приложении · {APP_VERSION}</h2>
-    <p>MAKAK FIT Ultimate · {Capacitor.getPlatform()} · {online?'сеть доступна':'офлайн'}</p>
+    <p>MAKAK FIT Signature Edition · {Capacitor.getPlatform()} · {online?'сеть доступна':'офлайн'}</p>
     <p className="muted">Проверка локального хранения не отправляет данные в сеть и не изменяет записи.</p>
     {report&&<div className="stack"><div className="row between"><span>Записей в базе</span><strong>{report.records.toLocaleString('ru')}</strong></div><div className="row between"><span>Непустых разделов</span><strong>{report.collections}</strong></div>
       <div className="row between"><span>Хранилище браузера (оценка)</span><strong>{report.usage===undefined?'—':(report.usage/1048576).toFixed(1)+' МБ'}{report.quota===undefined?'':' / '+Math.round(report.quota/1048576)+' МБ'}</strong></div>

@@ -1,4 +1,6 @@
-# MAKAK FIT 2.9 · Premium Experience
+# MAKAK FIT 3.0 · Signature Edition
+
+[Signature Edition: release criteria and outstanding verification](SIGNATURE_3.0.md).
 
 [Premium Experience: changes and verification](PREMIUM_2.9.md).
 
