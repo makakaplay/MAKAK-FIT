@@ -1,4 +1,6 @@
-# MAKAK FIT 1.6 · Sleep & Recovery PRO
+# MAKAK FIT 1.7 · Wearable Connect
+
+Расширенный локальный импорт и ограничения: [WEARABLE_1.7.md](WEARABLE_1.7.md).
 
 Методика и ограничения: [SLEEP_1.6.md](SLEEP_1.6.md).
 

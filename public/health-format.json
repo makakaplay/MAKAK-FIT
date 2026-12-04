@@ -1,0 +1,13 @@
+{
+  "records": [
+    {
+      "recordId": "example-weight",
+      "key": "weight",
+      "start": "2026-01-01T07:00:00Z",
+      "end": "2026-01-01T07:00:00Z",
+      "value": 70,
+      "unit": "kg",
+      "origin": "Example scale (replace with actual source)"
+    }
+  ]
+}

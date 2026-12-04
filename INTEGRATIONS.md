@@ -15,3 +15,7 @@
 
 - [Android Health Connect](https://developer.android.com/health-and-fitness/health-connect/get-started)
 - [Apple HealthKit](https://developer.apple.com/documentation/healthkit/reading-data-from-healthkit)
+
+## Wearable Connect 1.7
+
+Добавлены локальный импорт Apple Health export.xml (до 20 МБ, выбранные категории/период, поддерживаемые записи Quantity и фактические интервалы Asleep), универсальный CSV с кавычками и разделителями comma/semicolon, JSON, предпросмотр, проверка типов и точных повторов, фильтрация/удаление по источнику. CSV/JSON могут содержать преобразованные данные Huawei, Mi Fitness и весов, но их фирменные форматы автоматически не распознаются. Прямой HMS, BLE, watchOS, облачная/фоновая синхронизация не добавлены. Нативные HealthKit и Android Health Connect 14+ остаются без изменений в разрешениях и требуют испытаний на реальных устройствах. XML не импортирует Workout, стадии сна и другие неподдерживаемые сущности. Источники HRV разделяются, Apple XML помечает SDNN.

@@ -129,7 +129,7 @@ export function offsetForInstant(instant: string) {
   return `${sign}${hours}:${minutes}`;
 }
 
-const sourceNames: Record<string, string> = { apple: 'Apple Health', android: 'Health Connect', file: 'Импорт файла' };
+const sourceNames: Record<string, string> = { apple: 'Apple Health', android: 'Health Connect', file: 'Импорт файла', 'apple-export':'Apple Health XML', 'mi-file':'Mi Fitness · файл', 'huawei-file':'Huawei Health · файл', 'scale-file':'Умные весы · файл' };
 
 export function combinedSleep(manual: readonly SleepEntry[], health: readonly HealthRecord[]) {
   const all = [...manual];
