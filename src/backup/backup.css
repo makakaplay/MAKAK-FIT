@@ -22,3 +22,5 @@
 
 .transfer-row { border-top: 1px solid var(--line); padding-block: .8rem; overflow-wrap:anywhere; }
 .transfer-row p { margin:0; }
+
+.sync-notice { overflow-wrap:anywhere; }

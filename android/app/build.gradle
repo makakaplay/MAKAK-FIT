@@ -1,5 +1,13 @@
 apply plugin: 'com.android.application'
 
+// Release key is supplied outside the repository. Never fall back to the
+// debug key when a release build was explicitly configured.
+def signingKeys = ['MAKAK_KEYSTORE_PATH','MAKAK_KEYSTORE_PASSWORD','MAKAK_KEY_ALIAS','MAKAK_KEY_PASSWORD']
+def releaseSigning = signingKeys.every { System.getenv(it) }
+if (signingKeys.any { System.getenv(it) } && !releaseSigning) {
+    throw new GradleException('Incomplete MAKAK release signing configuration')
+}
+
 android {
     namespace = "fit.makak.app"
     compileSdk = rootProject.ext.compileSdkVersion
@@ -7,8 +15,8 @@ android {
         applicationId "fit.makak.app"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 18
-        versionName "2.7"
+        versionCode 19
+        versionName "2.8"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
@@ -16,8 +24,19 @@ android {
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
+    signingConfigs {
+        if (releaseSigning) {
+            release {
+                storeFile file(System.getenv('MAKAK_KEYSTORE_PATH'))
+                storePassword System.getenv('MAKAK_KEYSTORE_PASSWORD')
+                keyAlias System.getenv('MAKAK_KEY_ALIAS')
+                keyPassword System.getenv('MAKAK_KEY_PASSWORD')
+            }
+        }
+    }
     buildTypes {
         release {
+            if (releaseSigning) signingConfig signingConfigs.release
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
         }

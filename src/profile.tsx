@@ -224,6 +224,8 @@ export function ProfilePage({ profile, settings, page, navigate }: {
   const [remove, setRemove] = useState(false);
   const [pin, setPin] = useState('');
   const [pinActive, setPinActive] = useState(() => localStorage.getItem('makak-pin') !== null);
+  const [pinBusy,setPinBusy]=useState(false);
+  const live=useCollection('activeWorkout').length>0;
   const update: UpdateProfile = patch => { setMessage(''); setDraft(previous => ({ ...previous, ...patch })); };
   const change = (patch: Partial<Settings>) => {
     void putRecord('settings', { ...settings, ...patch }).then(async () => {
@@ -241,7 +243,23 @@ export function ProfilePage({ profile, settings, page, navigate }: {
     <section className="panel stack">
       <h2><Fingerprint size={20}/> Блокировка PIN-кодом</h2>
       <p className="muted">Блокирует экран приложения на этом устройстве. Степень защиты локальных файлов зависит от настроек устройства.</p>
-      {pinActive ? <button className="btn align-start" onClick={() => { localStorage.removeItem('makak-pin'); setPinActive(false); setMessage('PIN-код отключён.'); }}>Убрать PIN-код</button> : <form className="row" onSubmit={async e => {
+      {pinActive ? <form className="row" onSubmit={async e=>{
+        e.preventDefault();if(pinBusy)return;
+        if(Date.now()<Number(sessionStorage.getItem('makak-pin-retry')||0)){setMessage('Слишком много попыток. Повторите позже.');return}
+        setPinBusy(true);
+        try{
+          const digest=JSON.parse(localStorage.getItem('makak-pin')??'null') as {salt:number[];value:string}|null;
+          if(!digest||await hashPin(pin,new Uint8Array(digest.salt))!==digest.value){
+            const attempts=Number(sessionStorage.getItem('makak-pin-failures')||0)+1;
+            sessionStorage.setItem('makak-pin-failures',String(attempts>=5?0:attempts));
+            if(attempts>=5)sessionStorage.setItem('makak-pin-retry',String(Date.now()+30000));
+            setMessage('Неверный PIN-код.');return;
+          }
+          localStorage.removeItem('makak-pin');sessionStorage.removeItem('makak-pin-retry');sessionStorage.removeItem('makak-pin-failures');
+          setPinActive(false);setMessage('PIN-код отключён.');
+        }catch{setMessage('Не удалось проверить PIN-код.')}
+        finally{setPin('');setPinBusy(false)}
+      }}><label className="field">Текущий PIN<input type="password" inputMode="numeric" pattern="[0-9]{4,12}" required value={pin} onChange={e=>setPin(e.target.value)} autoComplete="current-password" disabled={pinBusy}/></label><button className="btn" disabled={pinBusy} type="submit">Убрать PIN-код</button></form> : <form className="row" onSubmit={async e => {
         e.preventDefault();
         try {
           const salt = crypto.getRandomValues(new Uint8Array(16));
@@ -252,14 +270,14 @@ export function ProfilePage({ profile, settings, page, navigate }: {
         <label className="field">PIN, 4–12 цифр<input type="password" inputMode="numeric" pattern="[0-9]{4,12}" required value={pin} onChange={e => setPin(e.target.value)} autoComplete="new-password"/></label>
         <button className="btn" type="submit">Установить</button>
       </form>}
-      {pinActive && <><label className="check"><input type="checkbox" checked={!!settings.lockAfterBackground} onChange={e=>change({lockAfterBackground:e.target.checked})}/> Блокировать экран после 5 минут в фоне (кроме активной тренировки)</label><button className="btn align-start" type="button" onClick={()=>window.dispatchEvent(new Event('makak-lock-now'))}>Заблокировать сейчас</button></>}
+      {pinActive && <><label className="check"><input type="checkbox" checked={!!settings.lockAfterBackground} onChange={e=>change({lockAfterBackground:e.target.checked})}/> Блокировать экран после 5 минут в фоне (кроме активной тренировки)</label><button className="btn align-start" type="button" disabled={live} onClick={()=>window.dispatchEvent(new Event('makak-lock-now'))}>Заблокировать сейчас</button>{live&&<small className="muted">Завершите активную тренировку для ручной блокировки.</small>}</>}
       <p className="muted">PIN — защита интерфейса, не шифрование базы. Для хранения резервных копий используйте пароль архива и системную блокировку устройства.</p>
       {message && <p role="status">{message}</p>}
     </section>
     <section className="panel stack">
       <h2><Shield size={20}/> Локальные данные</h2>
       <button className="btn align-start" onClick={() => navigate('backup')}><Download size={18}/> Резервные копии и перенос</button>
-      <label className="check"><input type="checkbox" checked={remove} onChange={e => setRemove(e.target.checked)}/> Подтверждаю удаление профиля и всех записей с этого устройства</label>
+      <label className="check"><input type="checkbox" checked={remove} onChange={e => setRemove(e.target.checked)}/> Подтверждаю удаление профиля и всех записей с этого устройства</label><small className="muted">Отдельно сохранённые архивы и снимки в общей папке не удаляются.</small>
       <button className="btn danger align-start" disabled={!remove} onClick={() => void setScheduledRemindersEnabled(false).then(deleteAllRecords).then(() => { localStorage.removeItem('makak-pin'); localStorage.removeItem('makak-last-transfer'); navigate('home'); }).catch(() => undefined)}>Удалить все данные</button>
     </section>
     <Diagnostics/>

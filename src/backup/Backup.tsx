@@ -6,6 +6,7 @@ import { BackupPasswordRequired, createBackup, readBackup, type BackupPreview } 
 import { MAX_ZIP_BYTES } from './zip'
 import './backup.css'
 import { Transfer } from './Transfer'
+import { CloudFolder } from './CloudFolder'
 
 const LABELS: Record<string, string> = {
   profile: 'Профиль', settings: 'Настройки приложения', workouts: 'Завершённые тренировки',
@@ -150,6 +151,7 @@ export function Backup({ onRestored }: { onRestored?: () => void } = {}) {
 
   const summary = preview && Object.entries(preview.data).filter(([, records]) => records.length)
   return <div className="backup-screen stack">
+    {!onRestored && <CloudFolder/>}
     {!onRestored && <Transfer/>}
     {!onRestored && <section className="panel stack" aria-labelledby="export-title">
       <header className="backup-header row">

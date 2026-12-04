@@ -1,4 +1,6 @@
-# MAKAK FIT 2.7 · Wearable Ecosystem
+# MAKAK FIT 2.8 · Cloud & Security
+
+[Encrypted shared-folder snapshots and release signing](SECURITY_2.8.md).
 
 [Wearable Ecosystem: supported workflows and limitations](WEARABLE_2.7.md).
 
