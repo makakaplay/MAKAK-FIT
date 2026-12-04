@@ -7,6 +7,7 @@ import { dayOffset,pairedObservations,sleepDays } from './sleepPro';
 import { trainingStats,previousRange,pearson,reportSummary,reportHtml,type Range } from './advancedAnalytics';
 import { Empty,Section,Spark,num } from './common';
 import { offerDownload } from '../backup/download';
+import { muscleDetails } from './progressPro';
 
 const shapes: {name:string;front?:string;back?:string}[]=[
   {name:'Грудь',front:'M54 52 Q68 44 79 53 L79 82 Q63 83 52 71Z M81 53 Q92 44 106 52 L108 71 Q97 83 81 82Z'},
@@ -22,23 +23,29 @@ const shapes: {name:string;front?:string;back?:string}[]=[
   {name:'Бицепс бедра',back:'M56 160 L77 163 73 190 53 186Z M83 163 L104 160 107 186 87 190Z'},
   {name:'Икры',front:'M52 193 L73 194 68 232 53 232Z M87 194 L108 193 107 232 92 232Z',back:'M52 193 L73 194 68 232 53 232Z M87 194 L108 193 107 232 92 232Z'},
 ];
-function MuscleMap({groups}:{groups:ReturnType<typeof trainingStats>['groups']}) {
-  const counts=new Map(groups.map(g=>[g.name,g.sets])), max=Math.max(1,...groups.map(g=>g.sets));
+function MuscleMap({groups,history,range}:{groups:ReturnType<typeof trainingStats>['groups'];history:WorkoutRow[];range:Range}) {
+  const counts=new Map(groups.map(g=>[g.name,g.sets]));
   const [picked,setPicked]=useState('');
+  const [view,setView]=useState<'both'|'front'|'back'>('both');
+  const [metric,setMapMetric]=useState<'sets'|'volume'>('sets');
+  const maximum=Math.max(1,...groups.map(g=>g[metric]));
+  const details=useMemo(()=>picked?muscleDetails(history,range,picked):undefined,[history,range,picked]);
+  const allGroups=[...new Set([...shapes.map(s=>s.name),...groups.map(g=>g.name)])];
   return <div className="stack">
-    <div className="muscle-map-pair">{(['front','back'] as const).map(side=><div key={side} className="stack">
-      <svg viewBox="0 0 160 255" role="img" aria-label={side==='front'?'Схема макаки спереди':'Схема макаки сзади'}>
+    <div className="row"><label className="field">Вид карты<select value={view} onChange={e=>setView(e.target.value as typeof view)}><option value="both">Обе стороны</option><option value="front">Спереди</option><option value="back">Сзади</option></select></label><label className="field">Показатель карты<select value={metric} onChange={e=>setMapMetric(e.target.value as typeof metric)}><option value="sets">Рабочие подходы</option><option value="volume">Тоннаж</option></select></label></div>
+    <div className={'muscle-map-pair'+(view==='both'?'':' single')}>{(['front','back'] as const).filter(side=>view==='both'||view===side).map(side=><div key={side} className="stack">
+      <svg viewBox="0 0 160 255" role="group" aria-label={side==='front'?'Схема макаки спереди':'Схема макаки сзади'}>
         <path d="M56 39 Q44 40 44 28 Q44 17 57 20 M104 39 Q116 40 116 28 Q116 17 103 20" fill="var(--raised)" stroke="var(--line)" strokeWidth="2"/>
         <ellipse cx="80" cy="27" rx="26" ry="25" fill="var(--raised)" stroke="var(--line)" strokeWidth="2"/>
         {side==='front'&&<g fill="var(--muted)"><ellipse cx="72" cy="27" rx="2.6" ry="3.1"/><ellipse cx="88" cy="27" rx="2.6" ry="3.1"/><ellipse cx="80" cy="36" rx="11" ry="7" opacity=".55"/></g>}
         <path d="M64 44 L96 44 Q115 42 125 61 L141 113 150 146 139 157 128 154 116 121 106 96 105 137 110 190 110 231 115 246 90 246 80 172 70 246 45 246 50 231 50 190 55 137 54 96 44 121 32 154 21 157 10 146 19 113 35 61 Q45 42 64 44Z" fill="var(--raised)" stroke="var(--line)" strokeWidth="2"/>
         {side==='back'&&<path d="M82 143 Q135 152 142 177 Q148 197 130 211" fill="none" stroke="var(--line)" strokeWidth="9" strokeLinecap="round"/>}
-        {shapes.filter(s=>s[side]).map(s=>{const amount=counts.get(s.name)??0;return <path key={s.name} d={s[side]} fill={amount?'var(--accent)':'var(--surface)'} opacity={amount ? 0.25+0.75*amount/max : 1} stroke={picked===s.name?'var(--text)':'var(--line)'} strokeWidth={picked===s.name?2:1.2}><title>{s.name}: {amount} рабочих подходов</title></path>})}
+        {shapes.filter(s=>s[side]).map(s=>{const amount=groups.find(g=>g.name===s.name)?.[metric]??0;return <path key={s.name} d={s[side]} className="muscle-region" role="button" tabIndex={0} aria-label={'Выбрать область: '+s.name} aria-pressed={picked===s.name} onClick={()=>setPicked(p=>p===s.name?'':s.name)} onKeyDown={e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();setPicked(p=>p===s.name?'':s.name)}}} fill={amount?'var(--accent)':'var(--surface)'} opacity={amount ? 0.25+0.75*amount/maximum : 1} stroke={picked===s.name?'var(--text)':'var(--line)'} strokeWidth={picked===s.name?2:1.2}><title>{s.name}: {num.format(amount)} {metric==='sets'?'подходов':'кг'}</title></path>})}
       </svg><small className="muted">{side==='front'?'Спереди':'Сзади'}</small>
     </div>)}</div>
-    <p className="muted">Цвет отражает число записанных рабочих подходов относительно самой частой группы за период. Это схематичная карта, не оценка физиологической нагрузки.</p>
-    <div className="muscle-key">{groups.map(g=><button type="button" className={'chip'+(picked===g.name?' selected':'')} aria-pressed={picked===g.name} key={g.name} onClick={()=>setPicked(p=>p===g.name?'':g.name)}>{g.name} · {g.sets}</button>)}</div>
-    {picked&&<p role="status">{picked}: {counts.get(picked)??0} подходов · {num.format(groups.find(g=>g.name===picked)?.volume??0)} кг тоннажа.</p>}
+    <p className="muted">Нажмите на область или её название. Цвет показывает относительное количество записанных подходов или тоннаж основной группы. Нулевая запись не означает отсутствие активности. Это не оценка восстановления мышцы.</p>
+    <div className="muscle-key">{allGroups.map(name=><button type="button" className={'chip'+(picked===name?' selected':'')} aria-pressed={picked===name} key={name} onClick={()=>setPicked(p=>p===name?'':name)}>{name} · {num.format(groups.find(g=>g.name===name)?.[metric]??0)}</button>)}</div>
+    {picked&&details&&<div className="journey-inset stack"><h3>{picked}</h3><p role="status">{counts.get(picked)??0} подходов · {num.format(groups.find(g=>g.name===picked)?.volume??0)} кг тоннажа · {details.days} записанных дней.</p><p className="muted">Последняя запись в периоде: {details.last??'нет'}</p>{details.exercises.map(ex=><div key={ex.id} className="row between"><span>{ex.name}</span><strong>{ex.sets} подх. · {ex.days.size} дн.</strong></div>)}</div>}
     {groups.some(g=>!shapes.some(s=>s.name===g.name))&&<p className="muted">Группы без отдельной зоны (например, «Всё тело») учитываются в списке, но не раскрашивают карту.</p>}
   </div>;
 }
@@ -75,7 +82,8 @@ export function AdvancedPanels({range,history,logs,wellbeing,meals,water,hideCal
   }
   return <>
     <Section title="Карта мышц">
-      {stats.groups.length?<MuscleMap groups={stats.groups}/>:<Empty>Карта заполнится после завершённых рабочих подходов.</Empty>}
+      <MuscleMap groups={stats.groups} history={history} range={range}/>
+      {!stats.groups.length&&<Empty>Карта заполнится после завершённых рабочих подходов.</Empty>}
     </Section>
     <Section title="Недельная нагрузка">
       <label className="field">Показатель<select value={metric} onChange={e=>setMetric(e.target.value as keyof typeof metrics)}>{Object.entries(metrics).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></label>

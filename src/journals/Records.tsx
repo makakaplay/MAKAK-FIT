@@ -1,4 +1,6 @@
 import { useState } from 'react';
+import { ProgressLine } from './ProgressLine';
+import { measurementSeries } from './progressPro';
 import type { HealthRecord } from '../devices';
 import { SleepOverview } from './RecoveryPro';
 import { sleepDays } from './sleepPro';
@@ -287,13 +289,12 @@ export function BodyMeasurements({ initialDate }: { initialDate?: string }) {
   const [metric, setMetric] = useState<BodyMetric>('weight');
   const [leftPhoto, setLeftPhoto] = useState('');
   const [rightPhoto, setRightPhoto] = useState('');
+  const [photoReview,setPhotoReview]=useState(false);
+  const [period,setPeriod]=useState(90);
   const [historyDate, setHistoryDate] = useState(initialDate);
   const photos = rows.filter(row => row.photo);
   const metricUnit = units(metrics.find(item => item.key === metric)!, imperial);
-  const points = [...groupDates(rows)].reverse().flatMap(([date, entries]) => {
-    const value = entries.find(row => row[metric] !== undefined)?.[metric];
-    return value === undefined ? [] : [{ date, value: value * metricUnit.factor }];
-  });
+  const points = hidden?[]:measurementSeries(rows,metric,{start:period===0?'0000-01-01':daysAgo(period-1),end:today()}).map(p=>({...p,value:p.value*metricUnit.factor}));
   return <div className="stack journey">
     <Section title="Замеры тела" actions={<button className="btn primary" onClick={() => setEditing(true)}>Добавить замер</button>}>
       {editing && <BodyEditor key={editing === true ? 'new' : editing.id} entry={editing === true ? undefined : editing} initialDate={historyDate} imperial={imperial} close={() => setEditing(null)} />}
@@ -319,9 +320,13 @@ export function BodyMeasurements({ initialDate }: { initialDate?: string }) {
       <label className="field journey-fit">Показатель<select value={metric} onChange={event => setMetric(event.target.value as BodyMetric)}>
         {metrics.map(item => <option key={item.key} value={item.key}>{item.label}</option>)}
       </select></label>
-      <Spark points={points} label={metrics.find(item => item.key === metric)!.label} format={value => num.format(value) + ' ' + metricUnit.unit} />
+      <div className="pill-list">{[30,90,365,0].map(n=><button type="button" className={'chip'+(period===n?' selected':'')} key={n} aria-pressed={period===n} onClick={()=>setPeriod(n)}>{n===0?'Вся история':n+' дней'}</button>)}</div>
+      <ProgressLine points={points} unit={metricUnit.unit}/>
     </Section>}
-    {photos.length >= 2 && <Section title="Сравнить фотографии">
+    {!hidden && photos.length >= 2 && <Section title="Личный просмотр фотографий">
+      <p className="muted">Фотографии не анализируются и не оцениваются. Просмотр необязателен; снимки остаются на устройстве.</p>
+      <button type="button" className="btn align-start" onClick={()=>setPhotoReview(v=>!v)}>{photoReview?'Закрыть фотографии':'Открыть две фотографии'}</button>
+      {photoReview&&<>
       <div className="journey-fields">
         {[{ id: 'left', value: leftPhoto, change: setLeftPhoto }, { id: 'right', value: rightPhoto, change: setRightPhoto }].map((choice, index) =>
           <div className="stack" key={choice.id}>
@@ -331,11 +336,13 @@ export function BodyMeasurements({ initialDate }: { initialDate?: string }) {
             <SafePhoto src={photos.find(item => item.id === choice.value)?.photo} alt={index === 0 ? 'Первое фото для сравнения' : 'Второе фото для сравнения'} />
           </div>)}
       </div>
+      {leftPhoto&&leftPhoto===rightPhoto&&<p className="muted">Выбрана одна и та же фотография.</p>}
+      </>}
     </Section>}
     <Section title="Отображение замеров">
-      <JournalForm save={values => setSettings({ hideBodyCharts: values.get('hide') === 'on' })}>
-        <label className="journey-check"><input name="hide" type="checkbox" defaultChecked={hidden} /> Скрыть графики параметров тела</label>
-      </JournalForm>
+      {profile?.age===undefined||profile.age<18?<p className="muted">Графики параметров тела и сравнение фотографий отключены для подростков и при неизвестном возрасте. Обычный журнал записей остаётся доступен.</p>:<JournalForm save={values => setSettings({ hideBodyCharts: values.get('hide') === 'on' })}>
+        <label className="journey-check"><input name="hide" type="checkbox" defaultChecked={hidden} /> Скрыть графики параметров тела и сравнение фотографий</label>
+      </JournalForm>}
     </Section>
   </div>;
 }

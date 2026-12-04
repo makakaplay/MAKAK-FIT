@@ -154,3 +154,10 @@
 .shopping-row .row { align-items:end; }
 .shopping-row .field { flex:1 1 120px; }
 .shopping-row.purchased strong { text-decoration:line-through;color:var(--muted); }
+
+/* Body & Progress 2.6 */
+.muscle-map-pair.single { grid-template-columns:minmax(0,260px);justify-content:center; }
+.muscle-region { cursor:pointer;transition:opacity var(--motion-fast),stroke var(--motion-fast); }
+.muscle-region:hover,.muscle-region:focus-visible { stroke:var(--text);stroke-width:2.5;outline:none; }
+.progress-line svg { width:100%;max-height:300px;background:var(--surface);border:1px solid var(--line);border-radius:13px; }
+.progress-line strong { font-variant-numeric:tabular-nums;font-size:1.45rem; }

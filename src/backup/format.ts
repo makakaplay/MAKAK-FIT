@@ -4,7 +4,7 @@ import { reportFiles } from './report'
 import { decodeText, encodeText, openZip, writeZip, MAX_ZIP_BYTES } from './zip'
 
 const VERSION = 1
-export const APP_VERSION = '2.5.0'
+export const APP_VERSION = '2.6.0'
 const FORMAT = 'makak-fit-backup'
 const ENCRYPTED_FORMAT = 'makak-fit-encrypted-backup'
 const ITERATIONS = 600_000

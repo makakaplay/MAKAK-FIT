@@ -1,4 +1,6 @@
-# MAKAK FIT 2.5 · Nutrition Experience
+# MAKAK FIT 2.6 · Body & Progress
+
+[Body & Progress: behavior and limitations](PROGRESS_2.6.md).
 
 [Nutrition Experience: behavior, sources and limitations](NUTRITION_2.5.md).
 

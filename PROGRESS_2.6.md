@@ -1,0 +1,5 @@
+# MAKAK FIT 2.6 — Body & Progress
+
+Interactive vector macaque map: front/back/both, clickable accessible areas, sets or recorded external volume, all zones including zero entries, group-specific exercise breakdown, days and last recorded date in selected range. Primary muscle attribution only, no physiological recovery prediction. Body measurement charts use date-proportional line plots, date selection and 30/90/365/all periods for adults who enable them. Private two-photo review is opt-in and hidden with body charts; no AI physique analysis. Corrected privacy gate for minors and unknown age regardless of saved setting; manual records remain available. No database or archive schema change.
+
+Fix for 2.5: controlled shopping checkbox now shows immediate optimistic change and rolls back on save error; regression uses click then waits for persisted state, not synchronous checkbox assertion. Existing 2.5 CI failed on this asynchronous checkbox. New unit and offline browser checks added. Visual and physical device checks not performed. Version 2.6.0, Android code 17.

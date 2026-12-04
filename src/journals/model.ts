@@ -247,7 +247,7 @@ export function recoveryAssessment(checkin: WellbeingEntry | null, sleeps: reado
 }
 
 export function privateChart(profile: JournalProfile | undefined, hidden: boolean | undefined) {
-  return hidden ?? (profile?.age !== undefined && profile.age < 18);
+  return profile?.age === undefined || profile.age < 18 || hidden === true;
 }
 
 export function hideEnergy(profile: JournalProfile | undefined, hidden: boolean | undefined) {

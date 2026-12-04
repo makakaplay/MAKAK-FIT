@@ -104,13 +104,16 @@ test('female profile, all themes, offline journals and planning', async ({ conte
   await page.getByRole('button',{name:'Добавить из меню · 1',exact:true}).click();
   const shopping=page.locator('.shopping-row').filter({hasText:'Суп'});
   await expect(shopping).toBeVisible();
-  await shopping.getByRole('checkbox').check();
+  await shopping.getByRole('checkbox').click();
   await expect(shopping.getByRole('checkbox')).toBeChecked();
   await page.reload();
   await page.getByRole('button',{name:'Меню и покупки',exact:true}).click();
   await expect(page.locator('.shopping-row').filter({hasText:'Суп'}).getByRole('checkbox')).toBeChecked();
   await page.goto('./#progress');
   await expect(page.getByRole('heading', { name: 'Карта мышц' })).toBeVisible();
+  await page.getByLabel('Вид карты').selectOption('front');
+  await page.getByRole('button',{name:'Выбрать область: Грудь',exact:true}).click();
+  await expect(page.getByRole('heading',{name:'Грудь',exact:true})).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Персональный отчёт' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Сохранить HTML-отчёт' })).toBeVisible();
   const reportDownload = page.waitForEvent('download');
