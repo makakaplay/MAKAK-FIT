@@ -53,11 +53,11 @@ jobs:
       - run: npx cap sync android
       - working-directory: android
         run: bash ./gradlew :app:assembleDebug --console=plain
-      - run: cp android/app/build/outputs/apk/debug/app-debug.apk MAKAK_FIT_v1.0-test.apk
+      - run: cp android/app/build/outputs/apk/debug/app-debug.apk MAKAK_FIT-test.apk
       - uses: actions/upload-artifact@v4
         with:
           name: MAKAK-FIT-Android-test
-          path: MAKAK_FIT_v1.0-test.apk
+          path: MAKAK_FIT-test.apk
   pages:
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     runs-on: ubuntu-latest
@@ -87,13 +87,24 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: MAKAK-FIT-Android-test
-      - run: (cd dist && zip -rq ../MAKAK_FIT_v1.0_PWA.zip .)
+      - uses: actions/checkout@v4
+        with:
+          path: release-source
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
       - name: Publish test release
         run: |
-          if gh release view v1.0.0-test --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+          VERSION=$(node -p "require('./release-source/package.json').version")
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          TAG="v${VERSION}-test"
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Release already exists; bump package version for a new build."
             exit 0
           fi
-          gh release create v1.0.0-test MAKAK_FIT_v1.0-test.apk MAKAK_FIT_v1.0_PWA.zip \
+          mv MAKAK_FIT-test.apk "MAKAK_FIT_v${VERSION}-test.apk"
+          (cd dist && zip -rq "../MAKAK_FIT_v${VERSION}_PWA.zip" .)
+          gh release create "$TAG" "MAKAK_FIT_v${VERSION}-test.apk" "MAKAK_FIT_v${VERSION}_PWA.zip" \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease \
-            --title 'MAKAK FIT 1.0 · тестовая версия' \
-            --notes 'APK подписан отладочным ключом. Статус платформ и интеграций описан в TEST_REPORT.md и INTEGRATIONS.md.'
+            --title "MAKAK FIT $VERSION · тестовая версия" \
+            --notes 'APK подписан отладочным ключом. Перед обновлением сделайте ZIP-копию. Результаты CI доступны в Actions; физические устройства требуют отдельной проверки.'

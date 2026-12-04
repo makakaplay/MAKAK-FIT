@@ -15,7 +15,8 @@ export const collectionNames = [
 ] as const;
 
 const supported = new Set<string>(collectionNames);
-const version = 1;
+const version = 2;
+const collectionIndex = 'byCollection';
 const databaseName = 'makak-fit';
 const table = 'records';
 const empty: Row[] = [];
@@ -27,7 +28,7 @@ let database: Promise<IDBDatabase> | undefined;
 let snapshot: Dataset = {};
 let ready = false;
 let error = '';
-let revision = 0;
+let refreshQueue: Promise<void> = Promise.resolve();
 const listeners = new Set<() => void>();
 
 const idSchema = z.string().min(1).max(170);
@@ -117,9 +118,11 @@ function openDatabase() {
   database ??= new Promise<IDBDatabase>((resolve, reject) => {
     const request = indexedDB.open(databaseName, version);
     request.onupgradeneeded = () => {
-      if (!request.result.objectStoreNames.contains(table)) {
-        request.result.createObjectStore(table, { keyPath: ['collection', 'id'] });
-      }
+      const store = request.result.objectStoreNames.contains(table)
+        ? request.transaction!.objectStore(table)
+        : request.result.createObjectStore(table, { keyPath: ['collection', 'id'] });
+      // v1 → v2: add an index without rewriting or deleting existing records.
+      if (!store.indexNames.contains(collectionIndex)) store.createIndex(collectionIndex, 'collection');
     };
     request.onsuccess = () => {
       request.result.onversionchange = () => {
@@ -178,18 +181,41 @@ export async function exportRecords(): Promise<Dataset> {
   return result;
 }
 
-async function refresh() {
-  const sequence = ++revision;
-  try {
-    const latest = await exportRecords();
-    if (sequence !== revision) return;
-    snapshot = latest;
-    ready = true;
-    error = '';
-    notify();
-  } catch {
-    setError('Не удалось открыть хранилище. Проверьте доступ к локальным данным и повторите попытку.');
-  }
+async function readCollections(names: string[]): Promise<Dataset> {
+  const entries = await transaction<Entry[]>('readonly', store => {
+    const index = store.index(collectionIndex);
+    const requests = names.map(name => index.getAll(name));
+    return () => requests.flatMap(request => request.result as Entry[]);
+  });
+  const result: Dataset = {};
+  for (const { collection, row } of entries) (result[collection] ??= []).push(row);
+  return result;
+}
+
+function refresh(names?: string[]): Promise<void> {
+  // Serialize full and targeted reads; otherwise a late refresh can overwrite
+  // a newer snapshot or discard an update to a different collection.
+  const task = refreshQueue.then(async () => {
+    try {
+      if (!names || !ready || error) snapshot = await exportRecords();
+      else {
+        const latest = await readCollections(names);
+        const next = { ...snapshot };
+        for (const name of names) {
+          if (latest[name]?.length) next[name] = latest[name];
+          else delete next[name];
+        }
+        snapshot = next;
+      }
+      ready = true;
+      error = '';
+      notify();
+    } catch {
+      setError('Не удалось открыть хранилище. Проверьте доступ к локальным данным и повторите попытку.');
+    }
+  });
+  refreshQueue = task.catch(() => undefined);
+  return task;
 }
 
 if (typeof window !== 'undefined') {
@@ -198,14 +224,14 @@ if (typeof window !== 'undefined') {
   window.addEventListener('pageshow', () => void refresh());
 }
 
-async function mutate(run: (store: IDBObjectStore) => void) {
+async function mutate(run: (store: IDBObjectStore) => void, names?: string[]) {
   try {
     await transaction('readwrite', store => {
       run(store);
       return () => undefined;
     });
     channel?.postMessage('changed');
-    await refresh();
+    await refresh(names);
   } catch (reason) {
     setError('Не удалось сохранить изменения. Проверьте свободное место и повторите попытку.');
     throw reason;
@@ -238,7 +264,7 @@ export async function writeRecords(operations: Write[], removals: Removal[] = []
   await mutate(store => {
     for (const { collection, id } of removals) store.delete([collection, id]);
     for (const { collection, row } of operations) store.put({ collection, id: row.id, row });
-  });
+  }, [...new Set([...operations, ...removals].map(operation => operation.collection))]);
 }
 
 export function putRecord<T extends Row>(collection: string, row: T) {

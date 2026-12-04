@@ -48,9 +48,22 @@ export function Reminders({ enabled }: { enabled: boolean }) {
   const [status, setStatus] = useState('');
   const [saving, setSaving] = useState(false);
 
+  async function restoreNotifications() {
+    if (!native || !enabled || saving) return;
+    setSaving(true);
+    try {
+      const permission = await LocalNotifications.requestPermissions();
+      if (permission.display !== 'granted') throw new Error('Включите уведомления в системных настройках MAKAK FIT.');
+      await setScheduledRemindersEnabled(true);
+      setStatus('Расписание передано системе. Доставка зависит от разрешений и энергосбережения устройства.');
+    } catch (reason) {
+      setStatus(reason instanceof Error ? reason.message : 'Не удалось восстановить уведомления.');
+    } finally { setSaving(false); }
+  }
+
   async function add(event: FormEvent) {
     event.preventDefault();
-    if (saving || !title.trim() || !/^\d{2}:\d{2}$/.test(time)) return;
+    if (saving || !title.trim() || !/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(time)) return;
     setSaving(true);
     const ids = new Set(reminders.map(row => row.nativeId));
     let nativeId: number;
@@ -88,6 +101,7 @@ export function Reminders({ enabled }: { enabled: boolean }) {
         <label className="field">Время<input value={time} onChange={event => setTime(event.target.value)} type="time" required/></label>
         <button className="btn primary align-start" disabled={saving}><Plus size={18}/> Добавить</button>
       </form>
+      {native && enabled && <button className="btn align-start" type="button" disabled={saving} onClick={() => void restoreNotifications()}>Восстановить уведомления</button>}
       {status && <p role="status">{status}</p>}
     </section>
     <section className="panel stack"><h2>Расписание</h2>

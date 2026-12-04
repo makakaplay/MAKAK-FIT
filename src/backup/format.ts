@@ -4,7 +4,7 @@ import { reportFiles } from './report'
 import { decodeText, encodeText, openZip, writeZip, MAX_ZIP_BYTES } from './zip'
 
 const VERSION = 1
-const APP_VERSION = '1.0.0'
+const APP_VERSION = '1.1.0'
 const FORMAT = 'makak-fit-backup'
 const ENCRYPTED_FORMAT = 'makak-fit-encrypted-backup'
 const ITERATIONS = 600_000
@@ -266,7 +266,7 @@ export async function createBackup(data: Dataset, options: BackupOptions = {}) {
   for (const [name, content] of reportFiles(safeData, createdAt)) files.set(name, content)
   files.set('manifest.json', jsonFile({
     format: FORMAT, version: VERSION, applicationVersion: APP_VERSION, schemaVersion: VERSION, createdAt,
-    compatibility: { minApplicationVersion: APP_VERSION, storage: 'IndexedDB' },
+    compatibility: { minApplicationVersion: '1.0.0', storage: 'IndexedDB' },
     includes: { photos: !!options.photos, cycle: !!options.cycle, health: !!options.health },
     files: await describeFiles(files),
   }))

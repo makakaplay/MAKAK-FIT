@@ -15,7 +15,8 @@ interface LiveProps {
 }
 
 type Numeric = 'kg' | 'reps' | 'seconds' | 'distance' | 'rir' | 'rpe'
-let pendingWorkout: { stamp: number; data: Workout; done: Promise<void> } | undefined
+type PendingWorkout = { stamp: number; data: Workout; done: Promise<void>; failed: boolean }
+let pendingWorkout: PendingWorkout | undefined
 const limits: Record<Numeric, [number, number, number]> = {
   kg: [0, 2000, 0.01], reps: [0, 999, 1], seconds: [0, 86400, 1], distance: [0, 1000, 0.001],
   rir: [0, 20, 1], rpe: [1, 10, 0.5],
@@ -79,6 +80,7 @@ export function Live({ entry, history, saved, canceled }: LiveProps) {
   const [now, setNow] = useState(Date.now)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const [saveStatus, setSaveStatus] = useState<'saving' | 'saved' | 'failed'>(pending?.failed ? 'failed' : pending ? 'saving' : 'saved')
   const recent = history.filter((entry) => Date.now() - (entry.data.endedAt ?? entry.data.startedAt) < 48 * 3600000)
   const heavy = recent.filter((entry) => entry.data.exercises.some((exercise) => exercise.sets.some((set) =>
     set.doneAt !== undefined && set.kind !== 'warmup' && (set.rpe ?? 0) >= 8))).length
@@ -92,9 +94,36 @@ export function Live({ entry, history, saved, canceled }: LiveProps) {
   const activeRestEnd = workout.rest?.endsAt
 
   useEffect(() => {
-    const interval = window.setInterval(() => setNow(Date.now()), 250)
-    return () => { window.clearInterval(interval); if (audio.current) void audio.current.close().catch(() => undefined) }
-  }, [])
+    const syncClock = () => setNow(Date.now())
+    const warn = (event: BeforeUnloadEvent) => {
+      if (pendingWorkout?.stamp !== entry.data.startedAt) return
+      event.preventDefault()
+      event.returnValue = ''
+    }
+    const interval = window.setInterval(syncClock, 250)
+    window.addEventListener('pageshow', syncClock)
+    document.addEventListener('visibilitychange', syncClock)
+    window.addEventListener('beforeunload', warn)
+    return () => {
+      window.clearInterval(interval)
+      window.removeEventListener('pageshow', syncClock)
+      document.removeEventListener('visibilitychange', syncClock)
+      window.removeEventListener('beforeunload', warn)
+      if (audio.current) void audio.current.close().catch(() => undefined)
+    }
+  }, [entry.data.startedAt])
+
+  useEffect(() => {
+    const outstanding = pendingWorkout
+    if (!outstanding || outstanding.stamp !== entry.data.startedAt) return
+    let mounted = true
+    void outstanding.done.then(() => {
+      if (mounted && (!pendingWorkout || pendingWorkout === outstanding)) {
+        setSaveStatus(outstanding.failed ? 'failed' : 'saved')
+      }
+    })
+    return () => { mounted = false }
+  }, [entry.data.startedAt])
 
   useEffect(() => {
     if (left !== 0 || !activeRestEnd || signaled.current === activeRestEnd || Date.now() - activeRestEnd > 2000) return
@@ -128,11 +157,20 @@ export function Live({ entry, history, saved, canceled }: LiveProps) {
     setNow(Date.now())
     setError('')
     const queued = pendingWorkout?.stamp === entry.data.startedAt ? pendingWorkout.done : Promise.resolve()
-    const current = { stamp: entry.data.startedAt, data: next, done: queued.then(() => putRecord('activeWorkout', { ...entry, data: next })).catch(() => {
-      setError('Не удалось записать последнее изменение. Проверьте свободное место и повторите сохранение.')
-    }) }
+    setSaveStatus('saving')
+    const current: PendingWorkout = { stamp: entry.data.startedAt, data: next, failed: false, done: Promise.resolve() }
+    current.done = queued.then(() => putRecord('activeWorkout', { ...entry, data: next })).then(() => {
+      if (pendingWorkout === current) {
+        pendingWorkout = undefined
+        setSaveStatus('saved')
+      }
+    }).catch(() => {
+      current.failed = true
+      // Retain the latest draft in memory on a write failure, including when
+      // navigating out of LIVE and returning; never claim it was saved.
+      if (pendingWorkout === current) setSaveStatus('failed')
+    })
     pendingWorkout = current
-    void current.done.then(() => { if (pendingWorkout === current) pendingWorkout = undefined })
   }
 
   function modifyExercise(id: string, update: (exercise: WorkoutExercise) => WorkoutExercise, remember = false) {
@@ -208,6 +246,7 @@ export function Live({ entry, history, saved, canceled }: LiveProps) {
         data: { ...data, title: data.title.trim() || 'Тренировка', endedAt: now, rest: undefined, pausedAt: undefined, pausedMs: data.pausedMs + (data.pausedAt ? now - data.pausedAt : 0) },
       }
       await writeRecords([{ collection: 'workouts', row: completed }], [{ collection: 'activeWorkout', id: entry.id }])
+      if (pendingWorkout?.stamp === entry.data.startedAt) pendingWorkout = undefined
       const records = computeRecords([...history, completed], manual).filter((record) => record.workoutId === completed.id).length
       saved(completed.id, records)
     } catch {
@@ -225,6 +264,7 @@ export function Live({ entry, history, saved, canceled }: LiveProps) {
     try {
       await pendingWorkout?.done
       await deleteRecord('activeWorkout', entry.id)
+      if (pendingWorkout?.stamp === entry.data.startedAt) pendingWorkout = undefined
       canceled()
     } catch {
       setError('Не удалось удалить черновик.')
@@ -255,6 +295,7 @@ export function Live({ entry, history, saved, canceled }: LiveProps) {
           <div><strong>{summary.volume.toLocaleString('ru')} кг</strong><span>Тоннаж</span></div>
           <div><strong>{summary.reps}</strong><span>Повторения</span></div>
         </div>
+        <p className="muted" role="status">{saveStatus === 'saved' ? 'Черновик сохранён на устройстве' : saveStatus === 'saving' ? 'Сохранение…' : 'Черновик НЕ сохранён. Не закрывайте приложение; нажмите «Сохранить сейчас».'}</p>
         <progress value={summary.completed} max={summary.planned || 1} aria-label="Прогресс подходов" />
         <div className="row workout-actions">
           <button className="btn" disabled={busy} onClick={() => commit((data) => {
