@@ -5,6 +5,7 @@ import { customPalette } from './design';
 import { deleteAllRecords, putRecord, today, useCollection, writeRecords, type Row } from './store';
 
 const Backup = lazy(() => import('./backup/Backup').then(module => ({ default: module.Backup })));
+const Diagnostics = lazy(() => import('./Diagnostics').then(module => ({ default: module.Diagnostics })));
 
 export const themes = ['Neon', 'AMOLED', 'Arctic', 'Rose', 'Ocean', 'Crimson', 'Forest', 'Gold', 'Graphite', 'Custom'] as const;
 export type Theme = typeof themes[number];
@@ -249,6 +250,7 @@ export function ProfilePage({ profile, settings, page, navigate }: {
       <label className="check"><input type="checkbox" checked={remove} onChange={e => setRemove(e.target.checked)}/> Подтверждаю удаление профиля и всех записей с этого устройства</label>
       <button className="btn danger align-start" disabled={!remove} onClick={() => void setScheduledRemindersEnabled(false).then(deleteAllRecords).then(() => { localStorage.removeItem('makak-pin'); localStorage.removeItem('makak-last-transfer'); navigate('home'); }).catch(() => undefined)}>Удалить все данные</button>
     </section>
+    <Diagnostics/>
   </div>;
   return <div className="stack page-content">
     <div className="page-heading"><p className="eyebrow">ЛИЧНОЕ</p><h1>Профиль</h1></div>

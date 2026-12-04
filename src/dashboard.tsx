@@ -1,4 +1,6 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
+import { combinedSleep, formatMinutes, privateChart, type SleepEntry } from './journals/model';
+import { sleepDays } from './journals/sleepPro';
 import { Activity, ArrowRight, BarChart3, Calendar, ChevronRight, Droplets, Dumbbell, Footprints, Moon, Scale, Settings2, Sparkles, Utensils } from 'lucide-react';
 import { art, DashboardOrder, DayLabel, type Profile, type Settings } from './profile';
 import { putRecord, today, useCollection, type Row } from './store';
@@ -6,7 +8,6 @@ import type { HealthRecord } from './devices';
 
 type Nutrient = Row & { date: string; kcal: number };
 type Water = Row & { date: string; ml: number };
-type Sleep = Row & { date: string; minutes: number; kind?: string };
 type Body = Row & { date: string; weight?: number };
 type Wellness = Row & { date: string; energy?: number; mood?: number };
 type Workout = Row & { date: string; data: { title: string; startedAt: number } };
@@ -21,7 +22,7 @@ const shortDay = new Intl.DateTimeFormat('ru-RU', { weekday: 'short' });
 const shortDate = new Intl.DateTimeFormat('ru-RU', { day: 'numeric', month: 'short' });
 function dateLabel(date: string) { return shortDate.format(new Date(date + 'T12:00:00')); }
 function number(value: number) { return fmt.format(value); }
-function sleepLength(minutes: number) { const hour = Math.floor(minutes / 60); return (hour ? hour + ' ч ' : '') + (minutes % 60) + ' мин'; }
+function sleepLength(minutes: number) { return formatMinutes(minutes); }
 
 function recentDays(count: number) {
   const days = [];
@@ -36,7 +37,10 @@ function recentDays(count: number) {
 function dailySteps(rows: HealthRecord[], date: string) {
   const byOrigin = new Map<string, HealthRecord[]>();
   for (const row of rows) {
-    if (row.key !== 'steps' || today(new Date(row.start)) !== date) continue;
+    if (row.key !== 'steps' || row.unit !== 'count' || !Number.isFinite(row.value) || row.value < 0 ||
+        !Number.isFinite(Date.parse(row.start)) || !Number.isFinite(Date.parse(row.end)) ||
+        Date.parse(row.end) < Date.parse(row.start) || Date.parse(row.end) > Date.now() ||
+        today(new Date(row.start)) !== date) continue;
     const origin = row.source + ':' + (row.origin ?? '');
     const records = byOrigin.get(origin) ?? [];
     records.push(row);
@@ -62,7 +66,7 @@ export function Dashboard({ profile, settings, navigate, active }: { profile: Pr
   const nutrition = useCollection<Nutrient>('nutrition');
   const nutritionSettings = useCollection<JournalSettings>('journalSettings')[0];
   const water = useCollection<Water>('water');
-  const sleep = useCollection<Sleep>('sleep');
+  const sleep = useCollection<SleepEntry>('sleep');
   const body = useCollection<Body>('bodyMeasurements');
   const wellbeing = useCollection<Wellness>('wellbeing');
   const workouts = useCollection<Workout>('workouts');
@@ -78,15 +82,21 @@ export function Dashboard({ profile, settings, navigate, active }: { profile: Pr
   const maxAmount = Math.max(1, ...week.map(item => item.amount));
   const lastWorkout = [...workouts].sort((a, b) => b.data.startedAt - a.data.startedAt)[0];
   const nextPlan = plans.filter(row => row.date >= date).sort((a, b) => a.date.localeCompare(b.date))[0];
-  const lastSleep = sleep.filter(row => row.kind !== 'nap').sort((a, b) => b.date.localeCompare(a.date))[0];
+  const allSleep = useMemo(() => combinedSleep(sleep,devices),[sleep,devices]);
+  const lastSleep = useMemo(() => {
+    const latest = allSleep.find(row=>row.kind==='night' && row.date<=date && Date.parse(row.end)<=Date.now());
+    if(!latest)return undefined;
+    const day = sleepDays(allSleep,latest.date,1,Date.now())[0];
+    return day.night===undefined?undefined:{date:day.date,minutes:day.night};
+  },[allSleep,date]);
   const weight = body.filter(row => row.weight !== undefined).sort((a, b) => b.date.localeCompare(a.date))[0]?.weight;
   const dayFoods = nutrition.filter(row => row.date === date);
   const dayWaters = water.filter(row => row.date === date);
   const dayWellness = wellbeing.filter(row => row.date === date).at(-1);
-  const steps = dailySteps(devices, date);
+  const steps = useMemo(()=>dailySteps(devices,date),[devices,date]);
   const minor = profile.age !== undefined && profile.age < 18;
   const displayCalories = profile.age !== undefined && !minor && nutritionSettings?.showCalories !== false && !nutritionSettings?.hideCalories;
-  const showWeight = !minor && !nutritionSettings?.hideBodyCharts;
+  const showWeight = !privateChart(profile,nutritionSettings?.hideBodyCharts);
   const cards = {
     workouts: { icon: Dumbbell, tone: 'violet', value: totalWeek ? number(totalWeek) : '—', foot: totalWeek ? 'За последние 7 дней' : 'Запишите первую тренировку', page: 'workouts' },
     sleep: { icon: Moon, tone: 'indigo', value: lastSleep ? sleepLength(lastSleep.minutes) : '—', foot: lastSleep ? 'Последняя запись · ' + dateLabel(lastSleep.date) : 'Добавьте запись сна', page: 'sleep' },

@@ -133,11 +133,31 @@ const sourceNames: Record<string, string> = { apple: 'Apple Health', android: 'H
 
 export function combinedSleep(manual: readonly SleepEntry[], health: readonly HealthRecord[]) {
   const all = [...manual];
-  const imported = health.filter(row => row.key === 'sleep').sort((a, b) => b.value - a.value || a.id.localeCompare(b.id));
+  // Index intervals by UTC day; only inspect intervals that could overlap.
+  const dayMs = 86400000;
+  const buckets = new Map<number, { start: number; end: number }[]>();
+  function intervalOf(start: string, end: string) {
+    const a=Date.parse(start), b=Date.parse(end);
+    return Number.isFinite(a)&&Number.isFinite(b)&&b>a&&b-a<=dayMs*2?{start:a,end:b}:undefined;
+  }
+  function index(interval: {start:number;end:number}) {
+    for(let d=Math.floor(interval.start/dayMs);d<=Math.floor((interval.end-1)/dayMs);d++){
+      const entries=buckets.get(d)??[];
+      entries.push(interval);buckets.set(d,entries);
+    }
+  }
+  for(const entry of manual){const interval=intervalOf(entry.start,entry.end);if(interval)index(interval);}
+  const imported = health.filter(row => row.key === 'sleep' && row.unit === 'min').sort((a, b) => b.value - a.value || a.id.localeCompare(b.id));
   for (const row of imported) {
     const interval = elapsedMinutes(row.start, row.end);
-    if (interval === undefined || row.value <= 0 || !Number.isFinite(row.value) || row.value > interval + 1) continue;
-    if (all.some(entry => Date.parse(row.start) < Date.parse(entry.end) && Date.parse(entry.start) < Date.parse(row.end))) continue;
+    const span=intervalOf(row.start,row.end);
+    if (!span || interval === undefined || row.value <= 0 || !Number.isFinite(row.value) || row.value > 1440 || row.value > interval + 1) continue;
+    let overlap=false;
+    for(let d=Math.floor(span.start/dayMs);d<=Math.floor((span.end-1)/dayMs);d++){
+      if(buckets.get(d)?.some(other=>span.start<other.end&&other.start<span.end)){overlap=true;break;}
+    }
+    if(overlap)continue;
+    index(span);
     all.push({
       id: row.id, date: localDateTime(new Date(row.end)).slice(0, 10), start: row.start, end: row.end,
       source: [sourceNames[row.source] ?? row.source, row.origin].filter(Boolean).join(' · '),

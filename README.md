@@ -1,4 +1,6 @@
-# MAKAK FIT 1.9 · Personal Ecosystem
+# MAKAK FIT 2.0 · Ultimate
+
+Итоговый объём и контроль качества: [ULTIMATE_2.0.md](ULTIMATE_2.0.md).
 
 Защищённый перенос и ограничения: [ECOSYSTEM_1.9.md](ECOSYSTEM_1.9.md).
 

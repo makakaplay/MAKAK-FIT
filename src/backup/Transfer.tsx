@@ -1,7 +1,7 @@
 import { useEffect,useMemo,useRef,useState } from 'react';
 import { exportRecords,importRecords,today,type Dataset } from '../store';
 import { createBackup,readBackup,BackupPasswordRequired,type BackupPreview } from './format';
-import { offerDownload,type DownloadItem } from './download';
+import { offerDownload,shareDownload,type DownloadItem } from './download';
 import { MAX_ZIP_BYTES } from './zip';
 import { portableCollections,portableLabels,portableSnapshot,reviewTransfer,transferWrites } from './transfer';
 
@@ -105,7 +105,7 @@ export function Transfer() {
             <details><summary>Посмотреть идентификаторы изменённых записей</summary><ul>{section.conflicts.slice(0,30).map(c=><li key={c.local.id}>{c.local.id}</li>)}</ul>{section.conflicts.length>30&&<small>Показаны первые 30.</small>}</details></>}
           </div>)}
           {replacing>0&&<div className="stack"><p>Будет заменено {replacing} записей. Сначала сохраните полную защищённую страховочную копию. Если фото или другие поля отсутствуют во входящей версии, замена может удалить их.</p>
-            {!safety?<><label className="field">Пароль страховочной копии<input type="password" autoComplete="new-password" maxLength={200} disabled={busy} value={key} onChange={e=>setKey(e.target.value)}/></label><button className="btn" disabled={busy} onClick={()=>void run(safetyCopy)}>Сохранить страховочную копию</button></>:<><label className="backup-check"><input type="checkbox" checked={safetySaved} disabled={busy} onChange={e=>setSafetySaved(e.target.checked)}/> Файл страховочной копии сохранён, пароль известен.</label></>}
+            {!safety?<><label className="field">Пароль страховочной копии<input type="password" autoComplete="new-password" maxLength={200} disabled={busy} value={key} onChange={e=>setKey(e.target.value)}/></label><button className="btn" disabled={busy} onClick={()=>void run(safetyCopy)}>Сохранить страховочную копию</button></>:<>{safety.kind==='web'?<a className="btn align-start" href={safety.href} download={safety.name}>Скачать страховочную копию ещё раз</a>:<button className="btn align-start" disabled={busy} onClick={()=>void run(()=>shareDownload(safety))}>Сохранить страховочную копию ещё раз</button>}<label className="backup-check"><input type="checkbox" checked={safetySaved} disabled={busy} onChange={e=>setSafetySaved(e.target.checked)}/> Файл страховочной копии сохранён, пароль известен.</label></>}
           </div>}
           <button className="btn primary align-start" disabled={busy||!samePerson||!changes||(replacing>0&&!safetySaved)} onClick={()=>void run(apply)}>Применить {changes} записей</button>
           <button className="btn align-start" disabled={busy} onClick={()=>{reset();setKey('');setNotice('Введите пароль файла для новой проверки.')}}>Сравнить заново</button>

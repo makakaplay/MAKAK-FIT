@@ -220,7 +220,11 @@ function refresh(names?: string[]): Promise<void> {
 
 if (typeof window !== 'undefined') {
   void refresh();
-  channel?.addEventListener('message', () => void refresh());
+  channel?.addEventListener('message', event => {
+    const names: unknown = event.data?.collections;
+    if (Array.isArray(names) && names.length && names.every(name => typeof name === 'string' && supported.has(name))) void refresh([...new Set<string>(names)]);
+    else void refresh();
+  });
   window.addEventListener('pageshow', () => void refresh());
 }
 
@@ -230,7 +234,7 @@ async function mutate(run: (store: IDBObjectStore) => void, names?: string[]) {
       run(store);
       return () => undefined;
     });
-    channel?.postMessage('changed');
+    channel?.postMessage(names?.length ? { collections: names } : 'changed');
     await refresh(names);
   } catch (reason) {
     setError('Не удалось сохранить изменения. Проверьте свободное место и повторите попытку.');
@@ -306,9 +310,12 @@ export async function importRecords(data: Dataset, mode: 'merge' | 'replace' | '
     } else apply();
     return () => undefined;
   });
-  if (conflict) throw new Error('Данные изменились после проверки. Сравните записи заново и повторите операцию.');
-  channel?.postMessage('changed');
-  await refresh();
+  if (conflict) throw new Error(mode === 'replace'
+    ? 'Данные изменились после создания копии. Скачайте свежую копию и повторите замену.'
+    : 'Данные изменились после проверки. Сравните записи заново и повторите операцию.');
+  const changed = mode === 'replace' ? undefined : Object.keys(checked);
+  channel?.postMessage(changed?.length ? { collections: changed } : 'changed');
+  await refresh(changed);
 }
 
 export function deleteAllRecords() {

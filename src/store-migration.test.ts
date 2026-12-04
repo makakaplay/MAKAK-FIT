@@ -29,3 +29,23 @@ it('migrates a v1 database without losing its profile, logs or active workout', 
   expect(db.transaction('records').objectStore('records').indexNames.contains('byCollection')).toBe(true);
   db.close();
 });
+
+
+it('applies selected updates atomically and refuses a stale snapshot without deleting other records', async () => {
+  const { exportRecords, importRecords, putRecord, deleteRecord } = await import('./store');
+  const first = { id: 'transfer-test-a', date: '2026-03-05', ml: 200 };
+  const second = { id: 'transfer-test-b', date: '2026-03-05', ml: 100 };
+  await putRecord('water', first);
+  const stale = await exportRecords();
+  await putRecord('water', second);
+  await expect(importRecords({water:[{...first, ml:300}]},'update',stale)).rejects.toThrow('Данные изменились после проверки');
+  expect((await exportRecords()).water).toEqual(expect.arrayContaining([first, second]));
+  const fresh = await exportRecords();
+  await importRecords({water:[{...first,ml:300}]},'update',fresh);
+  const result = await exportRecords();
+  expect(result.water).toEqual(expect.arrayContaining([{...first,ml:300},second]));
+  expect(result.profile).toEqual(fresh.profile);
+  expect(result.activeWorkout).toEqual(fresh.activeWorkout);
+  await deleteRecord('water',first.id);
+  await deleteRecord('water',second.id);
+});

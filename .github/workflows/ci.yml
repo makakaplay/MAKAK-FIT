@@ -27,6 +27,18 @@ jobs:
       - run: npm run build
       - run: npx playwright install --with-deps chromium
       - run: npm run test:e2e
+      - name: Runtime dependency audit (report only)
+        if: always()
+        run: |
+          npm audit --omit=dev --json > runtime-audit.json || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: MAKAK-FIT-QA
+          path: |
+            runtime-audit.json
+            test-results/
+          if-no-files-found: warn
       - uses: actions/upload-artifact@v4
         with:
           name: MAKAK-FIT-PWA
@@ -54,6 +66,11 @@ jobs:
       - working-directory: android
         run: bash ./gradlew :app:assembleDebug --console=plain
       - run: cp android/app/build/outputs/apk/debug/app-debug.apk MAKAK_FIT-test.apk
+      - name: Verify APK signature
+        run: |
+          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n 1)
+          test -n "$APKSIGNER"
+          "$APKSIGNER" verify --verbose MAKAK_FIT-test.apk
       - uses: actions/upload-artifact@v4
         with:
           name: MAKAK-FIT-Android-test

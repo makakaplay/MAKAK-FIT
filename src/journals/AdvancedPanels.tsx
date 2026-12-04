@@ -3,7 +3,7 @@ import { Capacitor } from '@capacitor/core';
 import type { WorkoutRow } from '../workouts/engine';
 import type { SleepEntry, WellbeingEntry, MealEntry, WaterEntry } from './model';
 import { today } from '../store';
-import { pairedObservations,sleepDays } from './sleepPro';
+import { dayOffset,pairedObservations,sleepDays } from './sleepPro';
 import { trainingStats,previousRange,pearson,reportSummary,reportHtml,type Range } from './advancedAnalytics';
 import { Empty,Section,Spark,num } from './common';
 import { offerDownload } from '../backup/download';
@@ -60,7 +60,7 @@ export function AdvancedPanels({range,history,logs,wellbeing,meals,water,hideCal
   const [reportRange,setReportRange]=useState<'selected'|'week'|'month'>('selected');
   const [status,setStatus]=useState('');
   const [busy,setBusy]=useState(false);
-  const effective=reportRange==='selected'?range:{start:reportRange==='week'?new Date(Date.now()-6*86400000).toLocaleDateString('sv-SE'):today().slice(0,8)+'01',end:today()};
+  const effective=reportRange==='selected'?range:{start:reportRange==='week'?dayOffset(today(),-6):today().slice(0,8)+'01',end:today()};
   const summary=useMemo(()=>reportSummary(effective,history,logs,wellbeing,meals,water,hideCalories),[effective,history,logs,wellbeing,meals,water,hideCalories]);
   async function save(){
     if(busy||effective.start>effective.end)return;

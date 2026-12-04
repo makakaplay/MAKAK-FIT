@@ -66,3 +66,15 @@ describe('резервные копии MAKAK FIT', () => {
     expect((await readBackup(bytes, 'сильный пароль')).data.cycle).toEqual(dataset.cycle)
   })
 })
+
+
+describe('2.0 archive regression',()=>{
+  it('round-trips 10 000 journal entries with the original schema',async()=>{
+    const water=Array.from({length:10000},(_,i)=>({id:'water-'+i,date:'2026-01-01',ml:100+i%300}));
+    const bytes=await createBackup({water});
+    const result=await readBackup(bytes);
+    expect(result.info.schemaVersion).toBe(1);
+    expect(result.info.applicationVersion).toBe('2.0.0');
+    expect(result.data.water).toEqual(water);
+  },30000);
+});

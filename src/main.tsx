@@ -8,6 +8,7 @@ import { Dashboard } from './dashboard';
 import { art, Brand, defaultSettings, hashPin, Onboarding, ProfilePage, useProfile, useSettings, useTheme } from './profile';
 import { retryStore, useCollection, useStoreError, useStoreReady, type Row } from './store';
 import { Reminders, useNativeRestNotification } from './reminders';
+import { RouteBoundary } from './RouteBoundary';
 
 const Workouts = lazy(() => import('./workouts/Workouts').then(module => ({ default: module.Workouts })));
 const Journals = lazy(() => import('./journals/Journals').then(module => ({ default: module.Journals })));
@@ -141,7 +142,7 @@ function App() {
       <main id="app-content" tabIndex={-1} className="app-content">
         {error && <div className="panel row between" role="alert">{error}<button className="btn" onClick={() => void retryStore()}>Повторить</button></div>}
         {applyUpdate && <div className="panel row between"><span>Доступно обновление MAKAK FIT</span><button className="btn" disabled={!!live} onClick={applyUpdate}>Обновить</button></div>}
-        <div className="route-surface" key={workoutPages.has(page) ? 'workouts' : journalPages.has(page) ? 'journals' : page}><Suspense fallback={<Loading/>}>
+        <div className="route-surface" key={workoutPages.has(page) ? 'workouts' : journalPages.has(page) ? 'journals' : page}><RouteBoundary resetKey={url} home={()=>navigate('home')}><Suspense fallback={<Loading/>}>
           {page === 'home' ? <Dashboard profile={profile} settings={settings} navigate={navigate} active={!!live}/>
             : workoutPages.has(page) ? <Workouts page={page} navigate={navigate}/>
             : journalPages.has(page) ? <Journals key={date ?? page} page={page} navigate={navigate} date={date}/>
@@ -151,7 +152,7 @@ function App() {
             : page === 'reminders' ? <Reminders key={query ?? ''} enabled={!!settings.reminders} sleepPreset={new URLSearchParams(query).get('kind') === 'sleep'} />
             : page === 'profile' || page === 'settings' ? <ProfilePage key={page + profile.id} page={page} profile={profile} settings={settings} navigate={navigate}/>
             : <section className="panel stack"><h1><CircleHelp size={24}/> Раздел не найден</h1><button className="btn align-start" onClick={() => navigate('home')}>На главную</button></section>}
-        </Suspense></div>
+        </Suspense></RouteBoundary></div>
       </main>
     </div>
     {live && page !== 'live' && <button className="live-return" onClick={() => navigate('live')}><span className="signal"/><strong>LIVE</strong><span>{live.data.title}</span><ChevronRight size={18}/></button>}
