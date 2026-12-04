@@ -38,10 +38,11 @@ it('applies selected updates atomically and refuses a stale snapshot without del
   await putRecord('water', first);
   const stale = await exportRecords();
   await putRecord('water', second);
-  await expect(importRecords({water:[{...first, ml:300}]},'update',stale)).rejects.toThrow('Данные изменились после проверки');
+  const updated = {...first, ml:300};
+  await expect(importRecords({water:[updated]},'update',stale)).rejects.toThrow('Данные изменились после проверки');
   expect((await exportRecords()).water).toEqual(expect.arrayContaining([first, second]));
   const fresh = await exportRecords();
-  await importRecords({water:[{...first,ml:300}]},'update',fresh);
+  await importRecords({water:[updated]},'update',fresh);
   const result = await exportRecords();
   expect(result.water).toEqual(expect.arrayContaining([{...first,ml:300},second]));
   expect(result.profile).toEqual(fresh.profile);
