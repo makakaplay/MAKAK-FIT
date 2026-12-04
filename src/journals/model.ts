@@ -3,7 +3,7 @@ import type { HealthRecord } from '../devices';
 
 export type NutritionValues = { kcal: number; protein: number; fat: number; carbs: number; fiber?: number; calciumMg?: number; ironMg?: number };
 export type Food = Row & NutritionValues & { name: string; brand?: string; barcode?: string; source?: string };
-export type MealEntry = Row & NutritionValues & { date: string; meal: string; name: string; grams: number; productId?: string; brand?: string; source?: string; photo?: string };
+export type MealEntry = Row & NutritionValues & { date: string; meal: string; name: string; grams: number; productId?: string; brand?: string; source?: string; photo?: string; loggedAt?: number; estimated?: boolean };
 export type RecipeIngredient = { food: Food; grams: number };
 export type Recipe = Row & { name: string; yieldGrams: number; ingredients: RecipeIngredient[]; notes?: string };
 export type WaterEntry = Row & { date: string; ml: number };

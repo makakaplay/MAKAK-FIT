@@ -83,7 +83,8 @@ const checks: Record<string, z.ZodType> = {
     value: positive, date, kg: count.optional(), reps: count.optional(), source: z.enum(['workout', 'manual']), workoutId: id.optional(),
     mode: mode.optional(), side: z.enum(['both', 'left', 'right']).optional(),
   }),
-  nutrition: z.object({ meal: shortText, productId: id.optional(), brand: text.optional(), source: shortText.optional(), fiber: count.optional(), calciumMg: count.optional(), ironMg: count.optional(), photo }),
+  nutrition: z.object({ meal: shortText, productId: id.optional(), brand: text.optional(), source: shortText.optional(), fiber: count.optional(), calciumMg: count.optional(), ironMg: count.optional(), photo,
+    loggedAt: count.optional(), estimated: z.boolean().optional() }),
   products: food,
   recipes: z.object({
     name: text, yieldGrams: positive.max(1_000_000), notes: text.optional(),

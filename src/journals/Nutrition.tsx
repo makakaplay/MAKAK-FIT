@@ -6,6 +6,9 @@ import { lookupFood, normalizeBarcode } from './foodLookup';
 import { micronutrients, foodDays, knownMicros } from './nutritionPro';
 import { MenuPlanner } from './MenuPlanner';
 import { matchesFood } from './menuPlan';
+import { CaptureFood } from './CaptureFood';
+import { latestPortion } from './foodCapture';
+import { PlateEditor } from './PlateEditor';
 import {
   descending, foodPortion, formatDate, groupDates, hideEnergy, recipeFood, totals,
   type Food, type JournalProfile, type MealEntry, type NutritionValues,
@@ -70,6 +73,7 @@ function FoodDiary({ date, meals, catalog, recipes, favorites, hideCalories, onP
   date: string; meals: MealEntry[]; catalog: Food[]; recipes: Recipe[]; favorites: Row[]; hideCalories: boolean; onProducts: () => void;
 }) {
   const [draft, setDraft] = useState<MealEntry | string | null>(null);
+  const [plate, setPlate] = useState(false);
   const { settings, setSettings } = useJournalSettings();
   const entries = meals.filter(row => row.date === date);
   const categories = [...new Set([...standardMeals, ...(settings.mealNames ?? []), ...entries.map(entry => entry.meal)])];
@@ -89,15 +93,21 @@ function FoodDiary({ date, meals, catalog, recipes, favorites, hideCalories, onP
   const allFoods = [...recipes.map(recipeFood), ...catalog];
   const recent = [...new Set(descending(meals).map(row => row.productId).filter(Boolean))].slice(0, 8);
   return <>
-    <Section title="Питание за день" actions={<button className="btn primary" type="button" onClick={() => setDraft(standardMeals[0])}>Добавить еду</button>}>
-      {entries.length ? <MacroLine value={totals(entries)} hideCalories={hideCalories} /> : <Empty>Выберите продукт или блюдо, чтобы начать дневник.</Empty>}
+    <Section title="Питание за день" actions={<>
+      <button className="btn primary" type="button" onClick={() => { setPlate(false); setDraft(standardMeals[0]); }}>Добавить еду</button>
+      <button className="btn" type="button" onClick={() => { setDraft(null); setPlate(true); }}>Фото блюда</button>
+    </>}>
+      {entries.length ? <><MacroLine value={totals(entries)} hideCalories={hideCalories} />
+        {entries.some(row => row.estimated) && <p className="muted">В итог входят порции, внесённые приблизительно.</p>}
+      </> : <Empty>Выберите продукт или блюдо, чтобы начать дневник.</Empty>}
       {priorDays.length > 0 && <button className="btn align-start" type="button" disabled={copyBusy} onClick={() => void copyDay()}>Повторить последний день · {formatDate(priorDays[0])}</button>}
       {copied && <p role="status" className="muted">{copied}</p>}
+      {plate && draft === null && <PlateEditor catalog={allFoods} date={date} meals={categories} close={() => setPlate(false)}/>}
       {draft !== null && <MealEditor
         key={typeof draft === 'string' ? draft : draft.id}
         entry={typeof draft === 'string' ? undefined : draft} date={date}
         initialMeal={typeof draft === 'string' ? draft : draft.meal}
-        categories={categories} catalog={allFoods} recent={recent} favorites={favorites}
+        categories={categories} catalog={allFoods} recent={recent} favorites={favorites} history={meals}
         hideCalories={hideCalories} onProducts={onProducts} close={() => setDraft(null)}
       />}
     </Section>
@@ -107,7 +117,7 @@ function FoodDiary({ date, meals, catalog, recipes, favorites, hideCalories, onP
         {portions.length === 0 && <p className="muted journey-note">Нет записей за этот день.</p>}
         {portions.map(entry => <div className="journey-list-row" key={entry.id}>
           <div className="stack">
-            <strong>{entry.name} · {num.format(entry.grams)} г</strong>
+            <strong>{entry.name} · {entry.estimated ? '≈ ' : ''}{num.format(entry.grams)} г</strong>
             {(entry.brand || entry.source) && <small className="muted">{[entry.brand, entry.source].filter(Boolean).join(' · ')}</small>}
             <MacroLine value={entry} hideCalories={hideCalories} />
             <SafePhoto src={entry.photo} alt="Фото блюда" />
@@ -147,35 +157,45 @@ function FoodDiary({ date, meals, catalog, recipes, favorites, hideCalories, onP
   </>;
 }
 
-function MealEditor({ entry, date, initialMeal, categories, catalog, recent, favorites, hideCalories, onProducts, close }: {
+function MealEditor({ entry, date, initialMeal, categories, catalog, recent, favorites, history, hideCalories, onProducts, close }: {
   entry?: MealEntry; date: string; initialMeal: string; categories: string[]; catalog: Food[]; recent: (string | undefined)[];
-  favorites: Row[]; hideCalories: boolean; onProducts: () => void; close: () => void;
+  favorites: Row[]; history: MealEntry[]; hideCalories: boolean; onProducts: () => void; close: () => void;
 }) {
   const [valueDate, setValueDate] = useState(entry?.date ?? date);
   const [query, setQuery] = useState('');
   const [grams, setGrams] = useState(entry?.grams ?? 100);
   const [photo, setPhoto] = useState(entry?.photo);
+  const [captured, setCaptured] = useState(false);
+  const [estimated, setEstimated] = useState(entry?.estimated ?? false);
   const [food, setFood] = useState<Food | undefined>(entry ? {
     id: entry.productId || entry.id, name: entry.name, brand: entry.brand, source: entry.source, ...foodPortion(entry, entry.grams > 0 ? 10000 / entry.grams : 0),
   } : undefined);
-  const choices = catalog.filter(item => matchesFood(item,query));
+  function choose(next: Food | undefined, fromCapture = false) {
+    setFood(next);
+    setCaptured(fromCapture);
+    setGrams(next ? latestPortion(history, next.id, valueDate) ?? 100 : 100);
+  }
+  const choices = catalog.map(item => captured && food?.id === item.id ? food : item).filter(item => matchesFood(item,query));
   choices.sort((a, b) => productRank(b.id, recent, favorites) - productRank(a.id, recent, favorites));
   return <div className="journey-inset stack">
     <h3>{entry ? 'Изменить запись о питании' : 'Записать еду'}</h3>
+    {!entry && <CaptureFood catalog={catalog} select={next => choose(next, true)}/>}
     <JournalForm submit={entry ? 'Сохранить запись' : 'Добавить в дневник'} onClose={close} save={async values => {
       if (!food || !Number.isFinite(grams) || grams <= 0 || grams > 20000) throw new Error('Выберите продукт и укажите массу порции.');
-      await putRecord<MealEntry>('nutrition', {
+      const row: MealEntry = {
         id: entry?.id ?? newId(), date: valueDate, meal: stringValue(values, 'meal'), name: food.name,
-        productId: food.id, brand: food.brand, source: food.source, grams, photo, ...foodPortion(food, grams),
-      });
+        productId: food.id, brand: food.brand, source: food.source, grams, photo, estimated, loggedAt: entry?.loggedAt ?? Date.now(), ...foodPortion(food, grams),
+      };
+      if (captured && !catalog.some(item => item === food)) await writeRecords([{ collection: 'products', row: food }, { collection: 'nutrition', row }]);
+      else await putRecord('nutrition', row);
       close();
     }}>
-      {!entry && <div className="pill-list">{catalog.filter(item => favorites.some(row => row.id === item.id)).slice(0, 6).map(item => <button key={item.id} type="button" className={'chip' + (food?.id === item.id ? ' selected' : '')} onClick={() => setFood(item)}>★ {item.name}</button>)}</div>}
+      {!entry && <div className="pill-list">{choices.filter(item => productRank(item.id, recent, favorites) > 0).slice(0, 6).map(item => <button key={item.id} type="button" className={'chip' + (food?.id === item.id ? ' selected' : '')} onClick={() => choose(item)}>{item.name}</button>)}</div>}
       {!entry && <label className="field">Поиск по продуктам, рецептам и штрихкодам
         <input type="search" value={query} onChange={event => setQuery(event.target.value)} />
       </label>}
       {!entry && <label className="field">Продукт
-        <select required value={food?.id ?? ''} onChange={event => setFood(catalog.find(item => item.id === event.target.value))}>
+        <select required value={food?.id ?? ''} onChange={event => choose(catalog.find(item => item.id === event.target.value))}>
           <option value="">Выбрать продукт</option>
           {food && !choices.slice(0, 25).some(item => item.id === food.id) && <option value={food.id}>{food.name}</option>}
           {choices.slice(0, 25).map(item => <option value={item.id} key={item.id}>{item.name}{item.brand ? ' · ' + item.brand : ''}</option>)}
@@ -189,7 +209,8 @@ function MealEditor({ entry, date, initialMeal, categories, catalog, recent, fav
         <label className="field">Масса порции, г<input type="number" step="0.1" min="0.1" max="20000" required value={grams || ''} onChange={event => setGrams(event.currentTarget.valueAsNumber || 0)} /></label>
       </div>
       {food && grams > 0 && <MacroLine value={foodPortion(food, grams)} hideCalories={hideCalories} />}
-      <PhotoField image={photo} onChange={setPhoto} label="Фото блюда" />
+      <label className="journey-check"><input type="checkbox" checked={estimated} onChange={event => setEstimated(event.target.checked)}/>Масса указана приблизительно</label>
+      <PhotoField image={photo} onChange={setPhoto} label="Фото блюда" capture />
     </JournalForm>
   </div>;
 }

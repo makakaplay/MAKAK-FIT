@@ -103,22 +103,22 @@ export function stringValue(data: FormData, field: string) {
   return typeof value === 'string' ? value.trim() : '';
 }
 
-export function PhotoField({ image, onChange, label = 'Фото' }: { image?: string; onChange: (photo?: string) => void; label?: string }) {
+export function PhotoField({ image, onChange, label = 'Фото', capture = false }: { image?: string; onChange: (photo?: string) => void; label?: string; capture?: boolean }) {
   const [error, setError] = useState('');
   const [pending, setPending] = useState(false);
   return <div className="stack">
     <label className="field">{label}
-      <input type="file" accept="image/jpeg,image/png,image/webp" disabled={pending} onChange={async event => {
+      <input type="file" accept="image/jpeg,image/png,image/webp" capture={capture ? 'environment' : undefined} disabled={pending} onChange={async event => {
         const file = event.currentTarget.files?.[0];
         event.currentTarget.value = '';
         if (!file) return;
         setPending(true);
         setError('');
-        try { onChange(await readPhoto(file)); }
+        try { onChange(await readPhoto(file, capture)); }
         catch (failure) { setError(message(failure)); }
         finally { setPending(false); }
       }} />
-      <small className="muted">{pending ? 'Чтение фото…' : 'JPEG, PNG или WebP · до 750 КБ'}</small>
+      <small className="muted">{pending ? 'Чтение фото…' : capture ? 'JPEG, PNG или WebP · до 12 МБ' : 'JPEG, PNG или WebP · до 750 КБ'}</small>
     </label>
     {error && <p className="journey-error" role="alert">{error}</p>}
     {image && <div className="journey-photo-edit"><SafePhoto src={image} alt={label} /><button className="btn" type="button" onClick={() => onChange(undefined)}>Убрать фото</button></div>}
@@ -132,10 +132,23 @@ function isSupportedPhoto(data: Uint8Array, mime: string) {
   return (mime === 'image/png' && png) || (mime === 'image/jpeg' && jpeg) || (mime === 'image/webp' && webp);
 }
 
-async function readPhoto(file: File) {
-  if (file.size > 750 * 1024) throw new Error('Размер фотографии превышает 750 КБ.');
+async function readPhoto(file: File, resize = false) {
+  if (file.size > (resize ? 12 * 1024 : 750) * 1024) throw new Error('Фотография превышает допустимый размер.');
   const header = new Uint8Array(await file.slice(0, 12).arrayBuffer());
   if (!isSupportedPhoto(header, file.type)) throw new Error('Выберите изображение JPEG, PNG или WebP.');
+  if (resize && file.size > 750 * 1024) {
+    const bitmap = await createImageBitmap(file);
+    try {
+      const ratio = Math.min(1, 960 / Math.max(bitmap.width, bitmap.height));
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.max(1, Math.round(bitmap.width * ratio));
+      canvas.height = Math.max(1, Math.round(bitmap.height * ratio));
+      const context = canvas.getContext('2d');
+      if (!context) throw new Error('Не удалось подготовить фото.');
+      context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+      return canvas.toDataURL('image/jpeg', 0.8);
+    } finally { bitmap.close(); }
+  }
   return new Promise<string>((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => resolve(String(reader.result));
