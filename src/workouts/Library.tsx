@@ -6,7 +6,9 @@ import type { Exercise } from './catalog'
 import type { Mode, WorkoutRow } from './engine'
 import { ExerciseHistory } from './TrainingAnalytics'
 import { ExerciseMotion } from './ExerciseMotion'
-import { hasDemo } from './motion'
+import { Camera, Check, ChevronDown, Dumbbell, Heart, Plus, Search, SlidersHorizontal, X } from 'lucide-react'
+import { hasStudioMotion } from './studio/routines'
+import { equipmentMatch, equipmentPhoto, equipmentPhotos, licenseUrls, muscleSprite, muscleTiles, photoAsset, photoUrl, previewStyle, spriteStyle } from './studio/visuals'
 
 export function useExercises() {
   const personal = useCollection<Exercise>('exercises')
@@ -34,7 +36,10 @@ export function Library({ choose, close, initialExercise = '', historyFirst = fa
   const history = useCollection<WorkoutRow>('workouts')
   const saved = useCollection<{id: string; note?: string; favorite?: boolean}>('exerciseFavorites')
   const [query, setQuery] = useState('')
-  const [muscle, setMuscle] = useState('')
+  const [group, setGroup] = useState('')
+  const [showAllGroups, setShowAllGroups] = useState(false)
+  const [equipmentVisible, setEquipmentVisible] = useState(false)
+  const [photoFilter, setPhotoFilter] = useState('')
   const [equipment, setEquipment] = useState('')
   const [filter, setFilter] = useState('all')
   const [selectedId, setSelectedId] = useState(initialExercise)
@@ -44,31 +49,49 @@ export function Library({ choose, close, initialExercise = '', historyFirst = fa
   const [editing, setEditing] = useState<Exercise | null>(null)
   const [error, setError] = useState('')
   const lastResult = useMemo(() => {
-  const result = new Map<string, number>()
-  for (const row of history) {
-    for (const exercise of row.data.exercises) {
-      if (exercise.sets.some((set) => set.doneAt !== undefined)) {
+    const result = new Map<string, number>()
+    for (const row of history) for (const exercise of row.data.exercises) {
+      if (exercise.sets.some(set => set.doneAt !== undefined)) {
         const time = row.data.endedAt ?? row.data.startedAt
         result.set(exercise.exerciseId, Math.max(time, result.get(exercise.exerciseId) ?? 0))
       }
     }
-  }
-  return result
+    return result
   }, [history])
-  const selected = catalog.find((exercise) => exercise.id === selectedId)
-  const filtered = catalog.filter((exercise) => (
-    (!muscle || exercise.muscle === muscle)
-    && (!equipment || exercise.equipment === equipment)
-    && (filter !== 'favorites' || saved.some((favorite) => favorite.id === exercise.id && favorite.favorite))
-    && (filter !== 'recent' || lastResult.has(exercise.id))
-    && (filter !== 'animated' || hasDemo(exercise.id))
-    && exerciseMatches(exercise, query)
-  ))
-  if (filter === 'recent') filtered.sort((a, b) => (lastResult.get(b.id) ?? 0) - (lastResult.get(a.id) ?? 0))
+  const selected = catalog.find(exercise => exercise.id === selectedId)
+  const activeGroup=muscleTiles.find(tile=>tile.id===group)
+  const activePhoto=equipmentPhotos.find(photo=>photo.id===photoFilter)
+  const activeMuscles: readonly string[] | undefined=activeGroup?.muscles
+  const favorites = useMemo(()=>new Set(saved.filter(item=>item.favorite).map(item=>item.id)),[saved])
+  const filtered = useMemo(()=>{
+    const result = catalog.filter(exercise => (
+      (!activeMuscles || activeMuscles.includes(exercise.muscle))
+      && (!equipment || exercise.equipment === equipment)
+      && (!photoFilter || equipmentMatch(exercise,photoFilter))
+      && (filter !== 'favorites' || favorites.has(exercise.id))
+      && (filter !== 'recent' || lastResult.has(exercise.id))
+      && (filter !== 'animated' || hasStudioMotion(exercise.id))
+      && exerciseMatches(exercise, query)
+    ))
+    if (filter === 'recent') result.sort((a,b)=>(lastResult.get(b.id)??0)-(lastResult.get(a.id)??0))
+    return result
+  },[activeMuscles,catalog,equipment,favorites,filter,lastResult,photoFilter,query])
+  const counts=useMemo(()=>{
+    const values=new Map<string,number>()
+    for(const entry of catalog)values.set(entry.muscle,(values.get(entry.muscle)??0)+1)
+    return values
+  },[catalog])
 
   function changeFilters(change: () => void) {
     setLimit(30)
     change()
+  }
+
+  function openExercise(id: string) {
+    setSelectedId(id)
+    setHistoryOpen(false)
+    setError('')
+    if(id)window.scrollTo({top:0,behavior:'instant'})
   }
 
   async function saveExercise(event: FormEvent) {
@@ -147,10 +170,11 @@ export function Library({ choose, close, initialExercise = '', historyFirst = fa
     const alternatives = catalog.filter((exercise) => exercise.muscle === selected.muscle && exercise.mode === selected.mode
       && exercise.id !== selected.id).slice(0, 3)
     const imageIsRaster = selected.image && /^data:image\/(png|jpeg|webp);base64,/.test(selected.image)
+    const photo=equipmentPhoto(selected)
     return (
-      <section className="panel stack">
+      <section className="panel stack exercise-detail">
         <div className="row workout-actions">
-          <button className="btn" onClick={() => { setSelectedId(''); setHistoryOpen(false) }}>← К упражнениям</button>
+          <button className="btn" onClick={() => openExercise('')}>← К упражнениям</button>
           {close && <button className="btn" onClick={close}>Закрыть</button>}
           {choose && <button className="btn primary" onClick={() => choose(selected)}>Выбрать</button>}
           {selected.id.startsWith('custom-') && <button className="btn" onClick={() => setEditing(selected)}>Изменить</button>}
@@ -160,20 +184,35 @@ export function Library({ choose, close, initialExercise = '', historyFirst = fa
             {savedDetails?.favorite ? '★ В избранном' : '☆ В избранное'}
           </button>
         </div>
-        <div>
-          <p className="eyebrow">{selected.muscle}</p>
+        <header className="exercise-detail-title">
           <h1 className="workout-page-title">{selected.name}</h1>
           {selected.aliases && <p className="muted">{selected.aliases}</p>}
+          <div className="row exercise-attributes"><span>{selected.muscle}</span><span>{selected.equipment}</span><span>{modes[selected.mode]}</span></div>
+        </header>
+        <div className="row workout-actions">
+          <button className="btn align-start" aria-expanded={historyOpen} onClick={() => setHistoryOpen(value => !value)}>{historyOpen ? 'Скрыть историю упражнения' : 'История упражнения'}</button>
+          {photo&&<button type="button" className="btn" onClick={()=>document.getElementById('exercise-gear-photo')?.scrollIntoView({block:'center'})}><Camera size={16} aria-hidden/> Фото оборудования</button>}
         </div>
-        <button className="btn align-start" aria-expanded={historyOpen} onClick={() => setHistoryOpen(value => !value)}>{historyOpen ? 'Скрыть историю упражнения' : 'История упражнения'}</button>
         {historyOpen && <ExerciseHistory key={'history-' + selected.id} exercise={selected} history={history} openWorkout={openWorkout}/>}
-        {hasDemo(selected.id) ? <ExerciseMotion key={'motion-' + selected.id} exerciseId={selected.id}/> : <p className="muted">Для этого упражнения пока нет отдельной анимации. Используйте описание техники.</p>}
-        {imageIsRaster && <img className="exercise-image" src={selected.image} alt={selected.name} />}
+        <div className="exercise-detail-grid">
+          {hasStudioMotion(selected.id) ? <ExerciseMotion key={'motion-' + selected.id} exercise={selected}/> :
+            <div className="exercise-no-motion">
+              {imageIsRaster && <img className="exercise-image" src={selected.image} alt={selected.name}/>}
+              <strong>Текстовая техника</strong>
+              <p className="muted">3D-демонстрация для этого упражнения ещё в работе.</p>
+            </div>}
+          <div className="exercise-reference stack">
+            {photo ? <figure id="exercise-gear-photo" className="exercise-gear-card">
+              <img src={photoAsset(photo)} alt={photo.name} loading="lazy" decoding="async"/>
+              <figcaption><strong>{photo.name}</strong><PhotoCredit photo={photo}/></figcaption>
+            </figure> : <div className="row exercise-gear-name"><Dumbbell size={19} aria-hidden/><strong>{selected.equipment}</strong></div>}
+            {selected.technique && <div className="exercise-instruction"><h2>Как выполнять</h2><p>{selected.technique}</p></div>}
+            {selected.mistakes && <details><summary>Частые ошибки</summary><p>{selected.mistakes}</p></details>}
+            {selected.caution && <details><summary>Предосторожности</summary><p>{selected.caution}</p></details>}
+          </div>
+        </div>
         <p>{[selected.equipment, selected.movement, selected.level, modes[selected.mode]].filter(Boolean).join(' · ')}</p>
         {selected.secondary && <p><strong>Дополнительная нагрузка</strong> {selected.secondary}</p>}
-        {selected.technique && <p><strong>Техника</strong> {selected.technique}</p>}
-        {selected.mistakes && <p><strong>Частые ошибки</strong> {selected.mistakes}</p>}
-        {selected.caution && <p><strong>Предосторожности</strong> {selected.caution}</p>}
         {selected.notes && <p>{selected.notes}</p>}
         <form className="row workout-actions" key={'note-' + selected.id} onSubmit={(event) => {
           event.preventDefault()
@@ -186,7 +225,7 @@ export function Library({ choose, close, initialExercise = '', historyFirst = fa
         </form>
         <h3>Альтернативы</h3>
         <div className="row workout-actions">{alternatives.map((exercise) => (
-          <button className="btn" key={exercise.id} onClick={() => setSelectedId(exercise.id)}>{exercise.name}</button>
+          <button className="btn" key={exercise.id} onClick={() => openExercise(exercise.id)}>{exercise.name}</button>
         ))}</div>
         {selected.id.startsWith('custom-') && <button className="btn danger" onClick={() => {
           if (programs.some(program => program.exercises.some(item => item.exerciseId === selected.id))) {
@@ -202,43 +241,96 @@ export function Library({ choose, close, initialExercise = '', historyFirst = fa
   }
 
   return (
-    <section className="panel stack">
-      <div className="row workout-heading">
-        <div><h1 className="workout-page-title">{choose ? 'Выбрать упражнение' : 'Библиотека упражнений'}</h1></div>
+    <section className="panel stack exercise-library">
+      <div className="row workout-heading exercise-library-heading">
+        <h1 className="workout-page-title">{choose ? 'Выбрать упражнение' : 'Библиотека упражнений'}</h1>
         <div className="row workout-actions">
-          <button className="btn" onClick={() => setEditing(emptyExercise)}>＋ Своё упражнение</button>
+          <button type="button" className="btn" onClick={() => setEditing(emptyExercise)}><Plus size={17} aria-hidden/> Своё упражнение</button>
           {close && <button className="btn" onClick={close}>Закрыть</button>}
         </div>
       </div>
-      <div className="grid workout-form-grid">
-        <label className="field">Поиск <input placeholder="Например, жим или планка" type="search" value={query}
-          onChange={(event) => changeFilters(() => setQuery(event.target.value))} /></label>
-        <label className="field">Группа мышц <select value={muscle} onChange={(event) => changeFilters(() => setMuscle(event.target.value))}>
-          <option value="">Все группы</option>{muscles.map((name) => <option key={name}>{name}</option>)}
+      <div className="exercise-finder">
+        <label className="exercise-search"><Search size={20} aria-hidden/>
+          <input aria-label="Поиск" placeholder="Поиск упражнения, мышцы или тренажёра" type="search" value={query}
+            onChange={(event) => changeFilters(() => setQuery(event.target.value))} />
+        </label>
+        <button type="button" className="btn exercise-filter-toggle" aria-expanded={equipmentVisible} onClick={()=>setEquipmentVisible(!equipmentVisible)}>
+          <SlidersHorizontal size={17} aria-hidden/> Оборудование{activePhoto||equipment ? <strong aria-label="Выбран фильтр">•</strong>:null}
+        </button>
+      </div>
+
+      <section className="stack exercise-filter-section" aria-label="Группы мышц">
+        <div className="row between exercise-filter-heading"><h2>Группы мышц</h2>
+          {group && <button type="button" className="btn subtle" onClick={()=>changeFilters(()=>setGroup(''))}><X size={15} aria-hidden/> Все группы</button>}
+        </div>
+        <div className="exercise-muscle-grid">
+          {muscleTiles.map((tile,index) => (index<7||showAllGroups||tile.id===group) &&
+            <button type="button" className="exercise-muscle-tile" key={tile.id} aria-pressed={group===tile.id}
+              onClick={()=>changeFilters(()=>setGroup(current=>current===tile.id?'':tile.id))}>
+              <span className="exercise-muscle-image" aria-hidden style={spriteStyle(index,muscleSprite,'muscle-groups')}/>
+              <strong>{tile.label}</strong>
+              <small>{tile.muscles.reduce((sum,muscle)=>sum+(counts.get(muscle)??0),0)}</small>
+              {group===tile.id&&<i><Check size={14} aria-hidden/></i>}
+            </button>
+          )}
+        </div>
+        <button type="button" className="btn subtle exercise-more-groups" aria-expanded={showAllGroups} onClick={()=>setShowAllGroups(value=>!value)}>
+          {showAllGroups?'Свернуть группы':'Все группы мышц'} <ChevronDown size={16} aria-hidden/>
+        </button>
+      </section>
+
+      {equipmentVisible&&<section className="stack exercise-filter-section exercise-photo-filter" aria-label="Фильтр по оборудованию">
+        <div className="row between exercise-filter-heading"><h2>По оборудованию</h2>
+          {(photoFilter||equipment)&&<button type="button" className="btn subtle" onClick={()=>changeFilters(()=>{setPhotoFilter('');setEquipment('')})}>Сбросить</button>}
+        </div>
+        <div className="exercise-photo-grid">{equipmentPhotos.map(photo=><button type="button" className="exercise-photo-tile" key={photo.id}
+          aria-pressed={photoFilter===photo.id} onClick={()=>changeFilters(()=>{setEquipment('');setPhotoFilter(current=>current===photo.id?'':photo.id)})}>
+          <img src={photoAsset(photo)} alt="" decoding="async"/><strong>{photo.name}</strong>
+        </button>)}</div>
+        <label className="field exercise-gear-select">Всё оборудование<select value={equipment} onChange={event=>changeFilters(()=>{setPhotoFilter('');setEquipment(event.target.value)})}>
+          <option value="">Любое</option>{equipmentOptions.map(name=><option key={name}>{name}</option>)}
         </select></label>
-        <label className="field">Оборудование <select value={equipment}
-          onChange={(event) => changeFilters(() => setEquipment(event.target.value))}>
-          <option value="">Любое</option>{equipmentOptions.map((name) => <option key={name}>{name}</option>)}
-        </select></label>
-        <label className="field">Подборка <select value={filter} onChange={(event) => changeFilters(() => setFilter(event.target.value))}>
+        <details className="exercise-photo-credits"><summary>Авторы фотографий</summary><ul>{equipmentPhotos.map(photo=><li key={photo.id}>{photo.name} · <PhotoCredit photo={photo}/></li>)}</ul></details>
+      </section>}
+
+      <div className="row between exercise-results-title">
+        <div><h2>{activeGroup?.label ?? activePhoto?.name ?? 'Упражнения'}</h2><p className="muted" aria-live="polite">Найдено {filtered.length}</p></div>
+        <label className="field exercise-collection-select">Подборка<select value={filter} onChange={event=>changeFilters(()=>setFilter(event.target.value))}>
           <option value="all">Все упражнения</option><option value="animated">С демонстрацией</option><option value="favorites">Избранные</option><option value="recent">Недавно выполненные</option>
         </select></label>
       </div>
-      <p className="muted">Найдено {filtered.length}</p>
-      <div className="workout-exercise-list">
-        {filtered.slice(0, limit).map((exercise) => (
-          <div className="row workout-heading workout-list-row" key={exercise.id}>
-            <button type="button" className="workout-text-button" onClick={() => setSelectedId(exercise.id)}>
-              <span className="exercise-list-copy"><strong>{exercise.name}</strong>
-              <span className="muted">{exercise.muscle} · {exercise.equipment}{hasDemo(exercise.id) && <span className="motion-inline"> · MOTION</span>}</span></span>
-              <img className="exercise-thumb" src={import.meta.env.BASE_URL + 'brand/emblem.webp'} alt="" loading="lazy"/>
+      {(activeGroup||activePhoto||equipment)&&<div className="row workout-actions exercise-applied-filters">
+        {activeGroup&&<button type="button" className="chip selected" onClick={()=>changeFilters(()=>setGroup(''))}>{activeGroup.label} ×</button>}
+        {(activePhoto||equipment)&&<button type="button" className="chip selected" onClick={()=>changeFilters(()=>{setPhotoFilter('');setEquipment('')})}>{activePhoto?.name??equipment} ×</button>}
+      </div>}
+      <div className="exercise-card-list">
+        {filtered.slice(0,limit).map(exercise=>{
+          const style=previewStyle(exercise.id)
+          const index=muscleTiles.findIndex(tile=>(tile.muscles as readonly string[]).includes(exercise.muscle))
+          return <div className="exercise-result-card" key={exercise.id}>
+            <button type="button" className="exercise-result-open" onClick={()=>openExercise(exercise.id)}>
+              <span className="exercise-result-image" aria-hidden style={style??(index<0?undefined:spriteStyle(index,muscleSprite,'muscle-groups'))}>
+                {!style&&index<0&&<Dumbbell size={23}/>}
+              </span>
+              <span className="exercise-result-copy"><strong>{exercise.name}</strong>
+                <span>{exercise.muscle} · {exercise.equipment}</span>
+                {style&&<small>3D</small>}
+              </span>
             </button>
-            {choose && <button className="btn" onClick={() => choose(exercise)} aria-label={`Выбрать: ${exercise.name}`}>＋</button>}
+            {choose ? <button type="button" className="btn exercise-result-action" onClick={()=>choose(exercise)} aria-label={`Выбрать: ${exercise.name}`}><Plus size={20} aria-hidden/></button> :
+              <button type="button" className="btn exercise-result-action exercise-favorite" aria-label={`Избранное: ${exercise.name}`} aria-pressed={favorites.has(exercise.id)}
+                onClick={()=>void putRecord('exerciseFavorites',{...saved.find(item=>item.id===exercise.id),id:exercise.id,favorite:!favorites.has(exercise.id)})
+                  .catch(()=>setError('Не удалось сохранить избранное.'))}><Heart size={19} aria-hidden fill={favorites.has(exercise.id)?'currentColor':'none'}/></button>}
           </div>
-        ))}
+        })}
       </div>
-      {!filtered.length && <p className="empty">Упражнения по этим условиям не найдены.</p>}
-      {filtered.length > limit && <button className="btn" onClick={() => setLimit(limit + 30)}>Показать ещё</button>}
+      {error&&<p role="status">{error}</p>}
+      {!filtered.length&&<p className="empty">Упражнения по этим условиям не найдены.</p>}
+      {filtered.length>limit&&<button type="button" className="btn" onClick={()=>setLimit(limit+30)}>Показать ещё</button>}
     </section>
   )
+}
+
+function PhotoCredit({photo}:{photo:(typeof equipmentPhotos)[number]}){
+  return <small className="exercise-credit"><Camera size={13} aria-hidden/> <a href={photoUrl(photo)} target="_blank" rel="noreferrer">{photo.author}</a> · <a href={licenseUrls[photo.license]} target="_blank" rel="noreferrer">{photo.license}</a></small>
 }

@@ -1,0 +1,80 @@
+import { expect, test } from '@playwright/test'
+
+test('фильтрует упражнения по рисункам и фотографиям и запускает демонстрацию офлайн', async ({ context, page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto('./')
+  await page.getByRole('button', { name: 'Начать', exact: true }).click()
+  await page.getByRole('button', { name: 'Мужской', exact: true }).click()
+  await page.getByRole('button', { name: 'Далее', exact: true }).click()
+  await page.getByLabel('Имя или псевдоним').fill('Арсений')
+  for (let step=0;step<4;step++) await page.getByRole('button', { name: 'Далее', exact: true }).click()
+  await page.getByRole('button', { name: 'Открыть приложение' }).click()
+  await expect(page.getByRole('heading', { name: 'Привет, Арсений.' })).toBeVisible()
+  await page.goto('./#library')
+  await expect(page.getByRole('heading', { name: 'Библиотека упражнений' })).toBeVisible()
+  await expect.poll(() => page.evaluate(() => Boolean(navigator.serviceWorker.controller))).toBe(true)
+  await context.setOffline(true)
+  await page.reload()
+
+  const groups=page.getByRole('region',{name:'Группы мышц',exact:true})
+  const chest=groups.getByRole('button',{name:/^Грудь/})
+  await chest.click()
+  await expect(chest).toHaveAttribute('aria-pressed','true')
+  await expect(page.getByRole('button',{name:/^Жим штанги лёжа Грудь/})).toBeVisible()
+  await page.getByRole('button',{name:'Все группы',exact:true}).click()
+  await page.getByRole('button',{name:'Оборудование',exact:true}).click()
+  const filters=page.getByRole('region',{name:'Фильтр по оборудованию'})
+  const ext=filters.getByRole('button',{name:'Разгибание ног',exact:true})
+  await ext.click()
+  await expect(ext).toHaveAttribute('aria-pressed','true')
+  await expect.poll(()=>ext.locator('img').evaluate((img:HTMLImageElement)=>img.complete && img.naturalWidth>0)).toBe(true)
+  await expect(page.getByText('Найдено 2', { exact: true })).toBeVisible()
+  await page.getByRole('button',{name:/^Разгибание ног в тренаж/}).click()
+  await expect(page.getByRole('img',{name:'Разгибание ног',exact:true})).toBeVisible()
+  await page.getByRole('heading',{name:'Демонстрация техники'}).scrollIntoViewIfNeeded()
+  const canvas=page.locator('.studio-canvas')
+  await canvas.scrollIntoViewIfNeeded()
+  await expect(canvas).toHaveClass(/ready/)
+  const progress=page.getByRole('slider',{name:'Положение движения'})
+  await page.getByRole('button',{name:'Воспроизвести',exact:true}).click()
+  await expect.poll(async()=>Number(await progress.inputValue())).toBeGreaterThan(0)
+  await page.getByRole('button',{name:'Пауза',exact:true}).click()
+  await page.getByRole('button',{name:'Под углом',exact:true}).click()
+  await expect(page.getByRole('button',{name:'Сбоку',exact:true})).toBeVisible()
+  await page.getByRole('button',{name:'Конечное',exact:true}).click()
+  await expect(progress).toHaveValue('100')
+  await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth)).toBe(390)
+})
+
+test('движение доступно кадрами при ограничениях WebGL', async ({ page }) => {
+  await page.addInitScript(() => {
+    const source=HTMLCanvasElement.prototype.getContext
+    Object.defineProperty(HTMLCanvasElement.prototype,'getContext',{
+      value(this:HTMLCanvasElement,type:string,...args:unknown[]){
+        if(type.startsWith('webgl'))return null
+        return Reflect.apply(source,this,[type,...args])
+      },
+    })
+  })
+  await page.goto('./')
+  await page.getByRole('button', { name: 'Начать', exact: true }).click()
+  await page.getByRole('button', { name: 'Женский', exact: true }).click()
+  await page.getByRole('button', { name: 'Далее', exact: true }).click()
+  await page.getByLabel('Имя или псевдоним').fill('Алина')
+  for (let step=0;step<4;step++) await page.getByRole('button', { name: 'Далее', exact: true }).click()
+  await page.getByRole('button', { name: 'Открыть приложение' }).click()
+  await expect(page.getByRole('heading', { name: 'Привет, Алина.' })).toBeVisible()
+  await page.goto('./#library')
+  await page.getByRole('button',{name:/^Жим штанги лёжа Грудь/}).click()
+  await page.getByRole('heading',{name:'Демонстрация техники'}).scrollIntoViewIfNeeded()
+  await expect(page.getByText('На этом устройстве показаны кадры демонстрации.')).toBeVisible()
+  await page.getByRole('button',{name:'Конечное',exact:true}).click()
+  const poster=page.locator('.studio-poster')
+  await expect(poster).toHaveCSS('background-image',/motion-frame-5\.webp/)
+  await expect.poll(()=>page.evaluate(async()=>{
+    const img=new Image()
+    img.src=getComputedStyle(document.querySelector('.studio-poster')!).backgroundImage.slice(5,-2)
+    try {await img.decode()} catch {return false}
+    return img.naturalWidth>0
+  })).toBe(true)
+})

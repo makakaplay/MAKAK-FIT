@@ -10,7 +10,9 @@ import { copyLoad } from './pro'
 import { PlateCalculator, setLabel } from './ProPanels'
 import { useExercises } from './Library'
 import { ExerciseMotion } from './ExerciseMotion'
-import { hasDemo } from './motion'
+import { exerciseCatalog } from './catalog'
+import { hasStudioMotion } from './studio/routines'
+import { previewStyle } from './studio/visuals'
 import { restFraction } from '../uiMotion'
 import { restSound } from '../premium'
 import { displayWeight, editRest, kilograms, nextExercise, previousComparables, speakRestEnd, toggleRest } from './liveExperience'
@@ -468,10 +470,12 @@ export function Live({ entry, history, saved, canceled }: LiveProps) {
       {visibleExercises.map((exercise) => {
         const index=workout.exercises.findIndex(item=>item.id===exercise.id)
         const occurrence = workout.exercises.slice(0, index).filter(item => item.exerciseId === exercise.exerciseId && item.mode === exercise.mode).length
+        const entry = exerciseCatalog.find(item => item.id === exercise.exerciseId)
+        const thumb = previewStyle(exercise.exerciseId)
         const loaded = exercise.mode === 'weight' || exercise.mode === 'assisted'
         return <article className="panel stack live-exercise-card" id={'live-exercise-'+exercise.id} key={exercise.id}>
           <div className="row workout-heading">
-            <div className="live-exercise-title"><img className="exercise-thumb" src={import.meta.env.BASE_URL + 'brand/emblem.webp'} alt=""/><div><p className="eyebrow">{exercise.muscle}</p><h2>{exercise.name}</h2></div></div><div>{exercise.superset?.trim() && <span className="pro-group">Суперсет {exercise.superset.trim()}</span>}{exercise.targetMin && <small className="muted">Цель {exercise.targetMin}{exercise.targetMax && exercise.targetMax !== exercise.targetMin ? `–${exercise.targetMax}` : ''} повт.</small>}</div>
+            <div className="live-exercise-title"><span className="exercise-thumb live-exercise-thumb" aria-hidden style={thumb}/><div><p className="eyebrow">{exercise.muscle}</p><h2>{exercise.name}</h2></div></div><div>{exercise.superset?.trim() && <span className="pro-group">Суперсет {exercise.superset.trim()}</span>}{exercise.targetMin && <small className="muted">Цель {exercise.targetMin}{exercise.targetMax && exercise.targetMax !== exercise.targetMin ? `–${exercise.targetMax}` : ''} повт.</small>}</div>
             <div className="row workout-actions">
               <button className="btn" disabled={index === 0 || busy} aria-label="Переместить упражнение вверх" onClick={() => moveExercise(index, -1)}>↑</button>
               <button className="btn" disabled={index === workout.exercises.length - 1 || busy} aria-label="Переместить упражнение вниз" onClick={() => moveExercise(index, 1)}>↓</button>
@@ -481,7 +485,7 @@ export function Live({ entry, history, saved, canceled }: LiveProps) {
               }}>Заменить</button>
             </div>
           </div>
-          {hasDemo(exercise.exerciseId) && <><button type="button" className="btn align-start" aria-expanded={motionExercise===exercise.id} onClick={()=>setMotionExercise(old=>old===exercise.id?null:exercise.id)}>{motionExercise===exercise.id?'Скрыть технику':'Показать технику'}</button>{motionExercise===exercise.id && <ExerciseMotion key={exercise.exerciseId} exerciseId={exercise.exerciseId}/>}</>}
+          {entry && hasStudioMotion(exercise.exerciseId) && <><button type="button" className="btn align-start" aria-expanded={motionExercise===exercise.id} onClick={()=>setMotionExercise(old=>old===exercise.id?null:exercise.id)}>{motionExercise===exercise.id?'Скрыть технику':'Показать технику'}</button>{motionExercise===exercise.id && <ExerciseMotion key={exercise.exerciseId} exercise={entry}/>}</>}
           <details className="live-exercise-options"><summary>Заметка, отдых и группа</summary>
           <div className="grid workout-form-grid">
             <label className="field">Автоотдых, с <input type="number" min={0} max={900} step={1} value={exercise.rest}

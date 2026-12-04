@@ -6,7 +6,10 @@ export default defineConfig({
   workers: 2,
   use: {
     baseURL: 'http://127.0.0.1:4173',
-    launchOptions: process.env.MAKAK_CHROME_PATH ? { executablePath: process.env.MAKAK_CHROME_PATH } : {},
+    launchOptions: {
+      executablePath: process.env.MAKAK_CHROME_PATH || undefined,
+      args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'],
+    },
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',
   },

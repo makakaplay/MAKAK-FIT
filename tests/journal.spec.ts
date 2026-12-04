@@ -52,7 +52,7 @@ test('female profile, all themes, offline journals and planning', async ({ conte
   await context.setOffline(true);
   await page.goto('./#library');
   await page.getByLabel('Подборка').selectOption('animated');
-  await page.getByRole('button', {name:/^Жим штанги лёжа/}).click();
+  await page.getByRole('button', {name:/^Жим штанги лёжа Грудь/}).click();
   await expect(page.getByRole('heading', {name:'Демонстрация техники'})).toBeVisible();
   await page.getByRole('button',{name:'Конечное',exact:true}).click();
   await expect(page.getByLabel('Положение движения')).toHaveValue('100');

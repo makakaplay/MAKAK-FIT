@@ -1,4 +1,6 @@
-# MAKAK FIT 4.0 · Training Pro Edition
+# MAKAK FIT 4.1 · Exercise Studio
+
+[Библиотека и 3D-демонстрации версии 4.1](EXERCISE_STUDIO_4.1.md).
 
 [Изменения и проверка версии 4.0](TRAINING_PRO_4.0.md).
 
