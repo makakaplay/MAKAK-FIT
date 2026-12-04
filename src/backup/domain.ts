@@ -15,17 +15,18 @@ const date = z.iso.date()
 const instant = z.iso.datetime()
 const local = z.literal('local')
 const rating = z.number().int().min(1).max(5).optional()
-const mode = z.enum(['weight', 'body', 'time', 'distance'])
+const mode = z.enum(['weight', 'body', 'time', 'distance', 'assisted'])
 const food = z.object({
   id, name: text, brand: text.optional(), barcode: shortText.optional(), source: shortText.optional(),
   kcal: count, protein: count, fat: count, carbs: count, fiber: count.optional(), calciumMg: count.optional(), ironMg: count.optional(),
 })
 const workoutOptions = z.object({
   data: z.object({
+    revision: id.optional(), focus: z.boolean().optional(), stopwatchStartedAt: count.optional(), stopwatchSeconds: count.optional(),
     rest: z.object({ total: count, endsAt: count.optional(), remaining: count.optional() }).optional(),
     exercises: z.array(z.object({
-      mode, superset: shortText.optional(), sets: z.array(z.object({
-        kind: z.enum(['warmup', 'work', 'drop']), side: z.enum(['both', 'left', 'right']).optional(),
+      mode, superset: shortText.optional(), note: text.optional(), targetMin: count.optional(), targetMax: count.optional(), sets: z.array(z.object({
+        kind: z.enum(['warmup', 'work', 'drop']), side: z.enum(['both', 'left', 'right']).optional(), failure: z.boolean().optional(),
       })),
     })),
   }),
@@ -52,19 +53,19 @@ const checks: Record<string, z.ZodType> = {
     id: local, hideCalories: z.boolean().optional(), hideBodyCharts: z.boolean().optional(),
     waterGoal: positive.max(15000).optional(), mealNames: stringList.optional(), cycleEnabled: z.boolean().optional(),
   }),
-  workoutPreferences: z.object({ id: z.literal('rest'), sound: z.boolean().optional(), vibrate: z.boolean().optional(), voice:z.boolean().optional() }),
+  workoutPreferences: z.object({ id: z.literal('rest'), sound: z.boolean().optional(), vibrate: z.boolean().optional(), voice:z.boolean().optional(), auto: z.boolean().optional(), effort: z.enum(['rir','rpe']).optional(), restByKind: z.object({warmup: count.max(900).optional(), work: count.max(900).optional(), drop: count.max(900).optional()}).optional() }),
   workouts: workoutOptions,
   activeWorkout: workoutOptions,
   programs: z.object({
-    title: text, description: text, days: z.array(z.number().int().min(0).max(6)).max(7), archived: z.boolean().optional(), coachDraft: z.boolean().optional(),
+    title: text, description: text, days: z.array(z.number().int().min(0).max(6)).max(7), archived: z.boolean().optional(), coachDraft: z.boolean().optional(), folder: shortText.optional(),
     exercises: z.array(z.object({
       exerciseId: id, sets: z.number().int().min(1).max(20), minReps: positive.optional(), maxReps: positive.optional(),
-      kg: count.optional(), rest: count.max(86400),
+      kg: count.optional(), rest: count.max(86400), superset: shortText.optional(), note: text.optional(),
     })).max(500),
   }),
   exercises: z.object({
     name: text, aliases: text, muscle: shortText, secondary: text, equipment: shortText, mode, level: shortText,
-    technique: text, mistakes: text, caution: text, notes: text.optional(), image: photo,
+    movement: shortText.optional(), technique: text, mistakes: text, caution: text, notes: text.optional(), image: photo,
   }),
   exerciseFavorites: z.object({ note: text.optional(), favorite: z.boolean().optional() }),
   manualRecords: z.object({

@@ -1,14 +1,17 @@
-import { useMemo, useState } from 'react'
-import { deleteRecord, newId, putRecord, today, useCollection } from '../store'
+import { useMemo, useRef, useState } from 'react'
+import { changeActiveWorkout, deleteRecord, newId, patchRecord, putRecord, today, useCollection, WorkoutConflict } from '../store'
 import { activeSeconds, computeRecords, duration, newSet, recordLabels, sessionTotals } from './engine'
 import type { PersonalRecord, RecordKind, WorkoutRow } from './engine'
 import { Library, useExercises } from './Library'
-import { Live, makeExercise } from './Live'
+import { Live, canComplete, makeExercise } from './Live'
 import { builtInPrograms, Programs, workoutTemplate } from './Programs'
 import type { Program } from './Programs'
 import './workouts.css'
-import { PlateCalculator, MuscleSummary } from './ProPanels'
+import { PlateCalculator, MuscleSummary, setKinds, setLabel } from './ProPanels'
 import { useCoach } from './Coach'
+import { TrainingAnalytics } from './TrainingAnalytics'
+import { TrainingExchange } from './TrainingExchange'
+import { useProfile } from '../profile'
 import { conservativeDraft } from './coach'
 
 interface WorkoutsProps {
@@ -17,7 +20,7 @@ interface WorkoutsProps {
 }
 
 const sections = [
-  ['workouts', 'Тренировки'], ['library', 'Упражнения'], ['programs', 'Программы'], ['records', 'Рекорды'],
+  ['workouts', 'Тренировки'], ['library', 'Упражнения'], ['programs', 'Программы'], ['records', 'Рекорды'], ['strength', 'Аналитика'], ['training-exchange', 'Обмен'],
 ]
 
 export function Workouts({ page, navigate }: WorkoutsProps) {
@@ -26,18 +29,22 @@ export function Workouts({ page, navigate }: WorkoutsProps) {
   const [recentRecords, setRecentRecords] = useState(0)
   const [source, setSource] = useState('')
   const [startBusy, setStartBusy] = useState(false)
+  const starting = useRef(false)
+  const [preview, setPreview] = useState<Program | null>(null)
   const [tools, setTools] = useState(false)
   const storedHistory=useCollection<WorkoutRow>('workouts')
   const history=useMemo(()=>[...storedHistory].sort((a,b)=>b.data.startedAt-a.data.startedAt),[storedHistory])
   const active = useCollection<WorkoutRow>('activeWorkout').find((item) => item.id === 'current')
   const programs = useCollection<Program>('programs').filter((program) => !program.archived)
   const catalog = useExercises()
+  const plans = useCollection<{id: string; date: string; title: string; programId?: string}>('plannedWorkouts')
   const {assessment}=useCoach()
   const selectedWorkout = history.find((row) => row.id === detail)
 
   async function start(title: string, program?: Program, previous?: WorkoutRow) {
     if (active) { navigate('live'); return }
-    if (startBusy) return
+    if (starting.current) return
+    starting.current = true
     setStartBusy(true)
     setMessage('')
     setRecentRecords(0)
@@ -49,24 +56,27 @@ export function Workouts({ page, navigate }: WorkoutsProps) {
         program={...refreshed,title:program.title}
       }
       const exercises = previous ? previous.data.exercises.map((exercise) => ({
-        ...exercise, id: newId(), sets: exercise.sets.map((set) => newSet(set)),
+        ...exercise, id: newId(), sets: exercise.sets.map((set) => newSet({ ...set, rir: undefined, rpe: undefined, failure: undefined, note: undefined })),
       })) : (program?.exercises ?? []).flatMap((item) => {
         const exercise = catalog.find((row) => row.id === item.exerciseId)
-        return exercise ? [makeExercise(exercise, program?.coachDraft ? [] : history, item.sets, { kg: item.kg, reps: item.minReps, rest: item.rest })] : []
+        return exercise ? [makeExercise(exercise, item.sets, { kg: program?.coachDraft ? undefined : item.kg, reps: item.minReps, maxReps: item.maxReps, rest: item.rest, note: item.note, superset: item.superset })] : []
       })
       if (program?.exercises.length && exercises.length !== program.exercises.length) {
         setMessage('В программе есть удалённые упражнения. Замените их перед запуском.')
         return
       }
-      await putRecord('activeWorkout', {
+      await changeActiveWorkout(undefined, {
         id: 'current', date: today(new Date(now)), data: { title, startedAt: now, pausedMs: 0, exercises, note: '' },
       } satisfies WorkoutRow)
       setDetail('')
       setSource('')
+      setPreview(null)
       navigate('live')
-    } catch {
-      setMessage('Не удалось начать тренировку.')
+    } catch (failure) {
+      if (failure instanceof WorkoutConflict) navigate('live')
+      else setMessage('Не удалось начать тренировку.')
     } finally {
+      starting.current = false
       setStartBusy(false)
     }
   }
@@ -95,8 +105,8 @@ export function Workouts({ page, navigate }: WorkoutsProps) {
       </nav>
       {message && <p className="workout-status" role="status">{message}</p>}
       {recentRecords > 0 && <p className="workout-record-toast" role="status">✦ Новые личные рекорды · {recentRecords}</p>}
-      {page === 'library' ? <Library /> : page === 'programs' ? <Programs start={(title, program) => void start(title, program)} />
-        : page === 'records' ? <Records history={history} /> : selectedWorkout ? <WorkoutDetails
+      {page === 'library' ? <Library openWorkout={id => { setDetail(id); navigate('workouts') }} /> : page === 'programs' ? <Programs start={(title, program) => void start(title, program)} />
+        : page === 'records' ? <Records history={history} /> : page === 'strength' ? <TrainingAnalytics history={history} /> : page === 'training-exchange' ? <TrainingExchange/> : selectedWorkout ? <WorkoutDetails
           key={selectedWorkout.id}
           justSaved={message==='Тренировка сохранена.'}
           newRecords={recentRecords}
@@ -118,13 +128,34 @@ export function Workouts({ page, navigate }: WorkoutsProps) {
                 {history.length > 0 && <button className="btn" disabled={startBusy}
                   onClick={() => void start(history[0].data.title, undefined, history[0])}>Повторить предыдущую</button>}
               </div>
+              {plans.length > 0 && <details>
+                <summary>Запланированные тренировки</summary>
+                <div className="workout-choice-list">{[...plans].sort((a,b) => a.date.localeCompare(b.date)).slice(0, 20).map(plan => {
+                  const program = [...programs, ...builtInPrograms].find(item => item.id === plan.programId)
+                  return <button className="btn" key={plan.id} disabled={startBusy || Boolean(plan.programId && !program)}
+                    onClick={() => program ? setPreview({ ...program, title: plan.title }) : void start(plan.title)}>{plan.date} · {plan.title}{plan.programId && !program && ' · шаблон недоступен'}</button>
+                })}</div>
+              </details>}
               {(source === 'starter' || source === 'saved') && (
                 <div className="workout-choice-list">
-                  {(source === 'starter' ? builtInPrograms : programs).map((program) => <button className="btn" key={program.id}
-                    disabled={startBusy} onClick={() => void start(program.title, program)}>{program.title}</button>)}
+                  {plans.length > 0 && <details>
+                <summary>Запланированные тренировки</summary>
+                <div className="workout-choice-list">{[...plans].sort((a,b) => a.date.localeCompare(b.date)).slice(0, 20).map(plan => {
+                  const program = [...programs, ...builtInPrograms].find(item => item.id === plan.programId)
+                  return <button className="btn" key={plan.id} disabled={startBusy || Boolean(plan.programId && !program)}
+                    onClick={() => program ? setPreview({ ...program, title: plan.title }) : void start(plan.title)}>{plan.date} · {plan.title}{plan.programId && !program && ' · шаблон недоступен'}</button>
+                })}</div>
+              </details>}
+              {(source === 'starter' ? builtInPrograms : programs).map((program) => <button className="btn" key={program.id}
+                    disabled={startBusy} onClick={() => setPreview(program)}>{program.title}</button>)}
                   {source === 'saved' && programs.length === 0 && <button className="btn" onClick={() => go('programs')}>Создать первый шаблон</button>}
                 </div>
               )}
+              {preview && <article className="workout-list-row stack">
+                <h2>{preview.title}</h2>
+                <ol>{preview.exercises.map((item, index) => <li key={index}>{catalog.find(exercise => exercise.id === item.exerciseId)?.name ?? 'Упражнение недоступно'} · {item.sets} подх. · {item.rest} с отдыха</li>)}</ol>
+                <div className="row workout-actions"><button className="btn primary" disabled={startBusy} onClick={() => void start(preview.title, preview)}>Начать по шаблону</button><button className="btn" onClick={() => setPreview(null)}>Закрыть просмотр</button></div>
+              </article>}
             </>}
           </section>
           <button type="button" className="btn" onClick={() => navigate('coach')}>Тренер MAKAK · подобрать черновик</button>
@@ -159,6 +190,11 @@ function WorkoutDetails({ row, close, start, report, justSaved,newRecords }: { r
   const [note, setNote] = useState(row.data.note)
   const [edit, setEdit] = useState(false)
   const [saving, setSaving] = useState(false)
+  const [sets, setSets] = useState(row.data.exercises)
+  const profile = useProfile()
+  const pounds = profile?.units === 'imperial'
+  const programs = useCollection<Program>('programs')
+  const [templateId, setTemplateId] = useState('')
   const totals = sessionTotals(row.data)
   return (
     <section className="panel stack">
@@ -175,12 +211,19 @@ function WorkoutDetails({ row, close, start, report, justSaved,newRecords }: { r
         <div><strong>{totals.completed}</strong><span>Подходы</span></div>
         <div><strong>{totals.volume.toLocaleString('ru')} кг</strong><span>Тоннаж</span></div>
       </div>
+      {justSaved && programs.some(item => !item.archived) && <details><summary>Обновить существующий шаблон</summary>
+        <label className="field">Шаблон<select value={templateId} onChange={event => setTemplateId(event.target.value)}><option value="">Выберите</option>{programs.filter(item => !item.archived).map(item => <option key={item.id} value={item.id}>{item.title}</option>)}</select></label>
+        <button className="btn" disabled={!templateId} onClick={() => {
+          if (window.confirm('Заменить упражнения в выбранном шаблоне?')) void patchRecord<Program>('programs', templateId, { exercises: workoutTemplate(row.data).exercises }).then(() => report('Шаблон обновлён.')).catch(() => report('Не удалось обновить шаблон.'))
+        }}>Обновить упражнения</button>
+      </details>}
       {row.data.exercises.map((exercise) => <article className="workout-list-row" key={exercise.id}>
         <h3>{exercise.name}</h3>
+        {exercise.note && <p>{exercise.note}</p>}{exercise.superset && <small>Группа {exercise.superset}</small>}
         <ol>{exercise.sets.map((set) => (
           <li key={set.id}>
-            {[set.kg !== undefined && `${set.kg} кг`, set.reps !== undefined && `${set.reps} повт.`,
-              set.seconds !== undefined && duration(set.seconds), set.distance !== undefined && `${set.distance} км`,
+            {[setKinds[set.kind], setLabel(set, pounds, exercise.mode), set.rir !== undefined && 'RIR ' + set.rir,
+              set.rpe !== undefined && 'RPE ' + set.rpe, set.failure && 'До отказа', set.note,
               set.doneAt === undefined ? 'Не выполнен' : 'Выполнен'].filter(Boolean).join(' · ')}
           </li>
         ))}</ol>
@@ -190,18 +233,37 @@ function WorkoutDetails({ row, close, start, report, justSaved,newRecords }: { r
       {edit && <form className="stack" onSubmit={(event) => {
         event.preventDefault()
         if (!title.trim()) return
+        if (sets.some(exercise => exercise.sets.some(set => set.doneAt !== undefined && !canComplete(exercise, set)))) {
+          report('Проверьте значения в записанных подходах.')
+          return
+        }
         setSaving(true)
-        void putRecord('workouts', { ...row, date, data: { ...row.data, title: title.trim(), note } })
+        void putRecord('workouts', { ...row, date, data: { ...row.data, title: title.trim(), note, exercises: sets } })
           .then(() => { setEdit(false); report('Изменения сохранены.') }).catch(() => report('Не удалось сохранить изменения.'))
           .finally(() => setSaving(false))
       }}>
         <label className="field">Название <input required value={title} maxLength={100} onChange={(event) => setTitle(event.target.value)} /></label>
         <label className="field">Дата <input required type="date" value={date} onChange={(event) => setDate(event.target.value)} /></label>
         <label className="field">Заметка <textarea maxLength={2000} value={note} onChange={(event) => setNote(event.target.value)} /></label>
+        <details><summary>Изменить записанные подходы</summary>
+          {sets.map((exercise, index) => <fieldset className="workout-fieldset stack" key={exercise.id}>
+            <legend>{exercise.name}</legend>
+            {exercise.sets.map((set, setIndex) => set.doneAt !== undefined && <div className="grid workout-form-grid" key={set.id}>
+              {([['kg','Вес или помощь, кг', .001, 2000], ['reps','Повторения',1,999], ['seconds','Время, с',1,86400], ['distance','Дистанция, км',.001,1000]] as const).filter(([field]) =>
+                field === 'kg' ? ['weight','assisted'].includes(exercise.mode) : field === 'reps' ? ['weight','assisted','body'].includes(exercise.mode)
+                  : field === 'seconds' ? ['time','distance'].includes(exercise.mode) : exercise.mode === 'distance'
+              ).map(([field,label,step,max]) => <label className="field" key={field}>{setIndex + 1}. {label}<input type="number" step={step} min={field === 'kg' ? 0 : step} max={max} value={set[field] ?? ''}
+                required={exercise.mode !== 'distance'} onChange={event => {
+                  const value = event.target.value === '' ? undefined : event.target.valueAsNumber
+                  setSets(current => current.map((item, position) => position === index ? { ...item, sets: item.sets.map((target, n) => n === setIndex ? { ...target, [field]: value } : target) } : item))
+                }}/></label>)}
+            </div>)}
+          </fieldset>)}
+        </details>
         <button className="btn primary" disabled={saving}>Сохранить изменения</button>
       </form>}
       <div className="row workout-actions">
-        <button className="btn" onClick={() => setEdit(!edit)}>{edit ? 'Отмена' : 'Изменить запись'}</button>
+        <button className="btn" onClick={() => { setSets(row.data.exercises); setEdit(!edit) }}>{edit ? 'Отмена' : 'Изменить запись'}</button>
         <button className="btn danger" onClick={() => {
           if (window.confirm('Удалить тренировку из истории?')) void deleteRecord('workouts', row.id).then(close).catch(() => report('Не удалось удалить тренировку.'))
         }}>Удалить тренировку</button>

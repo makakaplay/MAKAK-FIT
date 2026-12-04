@@ -44,7 +44,11 @@ function Scene({demo,p,showMuscles,showPath,female}:{demo:Demo;p:Pose;showMuscle
     <defs><marker id={arrowId} markerWidth="7" markerHeight="7" refX="5" refY="3" orient="auto" markerUnits="strokeWidth"><path d="M0 0 L6 3 L0 6Z" fill="var(--accent)"/></marker></defs>
     <g stroke="var(--line)" opacity=".55">{[40,80,120,160,200,240,280].map(x=><line key={'x'+x} x1={x} y1="12" x2={x} y2="240"/>)}{[40,80,120,160,200,240].map(y=><line key={'y'+y} x1="20" y1={y} x2="300" y2={y}/>)}</g>
     {demo.gear!=='pullup'&&<line x1="24" y1="228" x2="296" y2="228" stroke="var(--line)" strokeWidth="2"/>}
-    {demo.gear==='bench'&&<g fill="var(--raised)" stroke="var(--muted)" strokeWidth="2"><rect x="114" y="163" width="135" height="10" rx="3"/><path d="M130 173 V227 M231 173 V227 M120 227 H143 M220 227 H244"/></g>}
+    {(demo.gear==='bench'||demo.gear==='db-bench')&&<g fill="var(--raised)" stroke="var(--muted)" strokeWidth="2"><rect x="114" y="163" width="135" height="10" rx="3"/><path d="M130 173 V227 M231 173 V227 M120 227 H143 M220 227 H244"/></g>}
+    {(demo.gear==='rope-press'||demo.gear==='cable-high')&&<g stroke="var(--muted)" strokeLinecap="round" fill="none">
+      <path d="M259 222 V38 H211" strokeWidth="5"/><path d={'M '+(demo.gear==='cable-high'?'244 69':'211 38')+' L '+w.join(' ')} strokeWidth="2"/>
+      <circle cx={demo.gear==='cable-high'?244:211} cy={demo.gear==='cable-high'?69:38} r="5" strokeWidth="3"/>
+    </g>}
     {demo.gear==='pullup'&&<g stroke="var(--muted)" strokeWidth="5" strokeLinecap="round"><path d="M65 242 V38 H255 V242" fill="none"/></g>}
     {showArrow&&<path d={motionPath} stroke="var(--accent)" strokeWidth="2" opacity=".8" fill="none" strokeDasharray="4 5" markerEnd={'url(#'+arrowId+')'}/>}
     {showArrow&&<circle cx={from[0]} cy={from[1]} r="4" fill="none" stroke="var(--accent)" strokeWidth="2"/>}
@@ -65,7 +69,7 @@ function Scene({demo,p,showMuscles,showPath,female}:{demo:Demo;p:Pose;showMuscle
       {front?<g fill="var(--surface)"><circle cx="-6" cy="-5" r="2"/><circle cx="6" cy="-5" r="2"/></g>:<circle cx="10" cy="-5" r="2.4" fill="var(--text)"/>}
       <ellipse cx={front?0:10} cy="6" rx="4" ry="2.5" fill="var(--surface)"/>
     </g>
-    {demo.gear==='dumbbell'||demo.gear==='hammer'?<><Weight point={w} vertical={demo.gear==='hammer'}/>{front&&<Weight point={reflected(w)} vertical={demo.gear==='hammer'}/>}</>:null}
+    {demo.gear==='dumbbell'||demo.gear==='hammer'||demo.gear==='db-bench'?<><Weight point={w} vertical={demo.gear==='hammer'}/>{front&&<Weight point={reflected(w)} vertical={demo.gear==='hammer'}/>}</>:null}
     {demo.gear==='bar-curl'&&<g transform={'translate('+w.join(' ')+')'}><circle r="13" fill="var(--raised)" stroke="var(--muted)" strokeWidth="2"/><circle r="4" fill="var(--text)"/></g>}
     {demo.gear==='goblet'&&<g transform={'translate('+w.join(' ')+')'}><path d="M-8 -4 V-10 Q0 -17 8 -10 V-4" stroke="var(--text)" strokeWidth="4" fill="none"/><circle cy="3" r="11" fill="var(--raised)" stroke="var(--muted)" strokeWidth="2"/></g>}
     {['bench','bar-squat','bar-floor','bar-row'].includes(demo.gear)&&<g transform={'translate('+w.join(' ')+')'}><circle r={demo.gear==='bar-floor'?19:14} fill="var(--raised)" stroke="var(--muted)" strokeWidth="2"/><circle r="4" fill="var(--text)"/></g>}

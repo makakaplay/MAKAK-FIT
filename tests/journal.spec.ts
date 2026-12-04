@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { APP_VERSION } from '../src/version';
 
 test.use({ timezoneId: 'Europe/Moscow' });
 
@@ -16,7 +17,7 @@ test('female profile, all themes, offline journals and planning', async ({ conte
   await page.getByRole('button', { name: 'Открыть приложение', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Привет, Лена.' })).toBeVisible();
   await page.goto('./#settings');
-  await expect(page.getByRole('heading',{name:'О приложении · 3.0.0'})).toBeVisible();
+  await expect(page.getByRole('heading',{name:'О приложении · '+APP_VERSION})).toBeVisible();
 
   await page.goto('./#settings');
   const themes = ['AMOLED', 'Arctic', 'Rose', 'Ocean', 'Crimson', 'Forest', 'Gold', 'Graphite', 'Aurora', 'Copper', 'Custom', 'Neon'];

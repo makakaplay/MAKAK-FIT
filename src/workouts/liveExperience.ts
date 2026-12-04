@@ -1,4 +1,4 @@
-import type { RestTimer,Workout,WorkoutRow,WorkoutSet } from './engine';
+import type { Mode,RestTimer,SetKind,Workout,WorkoutRow,WorkoutSet } from './engine';
 import { restSeconds } from './engine';
 export function nextExercise(workout:Workout,after?:string){
   const list=workout.exercises;
@@ -33,6 +33,35 @@ export function previousIndex(history:readonly WorkoutRow[]){
   }
   return result;
 }
+// Keep positions occupied by unfinished approaches. A later completed
+// approach must not be presented as the previous result for an earlier slot.
+export function previousComparables(history: readonly WorkoutRow[]) {
+  const match = new Map<string, WorkoutSet>();
+  for (const row of [...history].sort((a, b) => b.data.startedAt - a.data.startedAt)) {
+    const occurrences = new Map<string, number>();
+    for (const exercise of row.data.exercises) {
+      const exerciseKey = JSON.stringify([exercise.exerciseId, exercise.mode]);
+      const occurrence = occurrences.get(exerciseKey) ?? 0;
+      occurrences.set(exerciseKey, occurrence + 1);
+      const positions = { warmup: 0, work: 0, drop: 0 };
+      for (const set of exercise.sets) {
+        const key = JSON.stringify([exercise.exerciseId, exercise.mode, occurrence, set.kind, positions[set.kind]++]);
+        if (set.doneAt !== undefined && !match.has(key)) match.set(key, set);
+      }
+    }
+  }
+  return (id: string, mode: Mode, occurrence: number, kind: SetKind, position: number) =>
+    match.get(JSON.stringify([id, mode, occurrence, kind, position]));
+}
+
+export function kilograms(value: number, pounds: boolean) {
+  return Math.round((pounds ? value * 0.45359237 : value) * 1_000_000) / 1_000_000;
+}
+
+export function displayWeight(kg: number, pounds: boolean) {
+  return Math.round((pounds ? kg / 0.45359237 : kg) * 1000) / 1000;
+}
+
 export function speakRestEnd(){
   if(!('speechSynthesis' in window)||typeof SpeechSynthesisUtterance==='undefined')return false;
   const voice=window.speechSynthesis.getVoices().find(v=>v.localService&&/^ru(?:[-_]|$)/i.test(v.lang));

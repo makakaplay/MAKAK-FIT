@@ -28,7 +28,7 @@ describe('учёт тренировки', () => {
         ],
       }],
     }
-    expect(sessionTotals(data)).toEqual({ planned: 3, completed: 2, reps: 20, volume: 980, seconds: 0, distance: 0 })
+    expect(sessionTotals(data)).toEqual({ planned: 3, completed: 2, reps: 20, volume: 320, seconds: 0, distance: 0 })
     const records = computeRecords([{ id: 'workout', date: '2026-01-02', data }])
     expect(records.find((record) => record.kind === 'weight')?.value).toBe(40)
     expect(records.find((record) => record.kind === 'estimated')?.value).toBe(50.67)

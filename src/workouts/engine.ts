@@ -1,4 +1,4 @@
-export type Mode = 'weight' | 'body' | 'time' | 'distance'
+export type Mode = 'weight' | 'body' | 'time' | 'distance' | 'assisted'
 export type SetKind = 'warmup' | 'work' | 'drop'
 
 export interface WorkoutSet {
@@ -12,6 +12,7 @@ export interface WorkoutSet {
   rpe?: number
   side?: 'both' | 'left' | 'right'
   note?: string
+  failure?: boolean
   doneAt?: number
 }
 
@@ -23,6 +24,9 @@ export interface WorkoutExercise {
   mode: Mode
   rest: number
   superset?: string
+  note?: string
+  targetMin?: number
+  targetMax?: number
   sets: WorkoutSet[]
 }
 
@@ -41,6 +45,10 @@ export interface Workout {
   note: string
   exercises: WorkoutExercise[]
   rest?: RestTimer
+  revision?: string
+  focus?: boolean
+  stopwatchStartedAt?: number
+  stopwatchSeconds?: number
 }
 
 export interface WorkoutRow {
@@ -61,7 +69,7 @@ export function activeSeconds(workout: Workout, now: number): number {
 export function restSeconds(rest: RestTimer | undefined, now: number): number {
   if (!rest) return 0
   if (rest.endsAt === undefined) return rest.remaining ?? 0
-  return Math.max(0, Math.ceil((rest.endsAt - now) / 1000))
+  return Math.min(rest.total, Math.max(0, Math.ceil((rest.endsAt - now) / 1000)))
 }
 
 export function duration(seconds: number): string {
@@ -71,6 +79,10 @@ export function duration(seconds: number): string {
   return hours ? `${hours}:${String(minutes).padStart(2, '0')}:${tail}` : `${minutes}:${tail}`
 }
 
+export function externalVolume(mode: Mode, set: WorkoutSet) {
+  return mode === 'weight' && set.kind !== 'warmup' ? (set.reps ?? 0) * (set.kg ?? 0) : 0
+}
+
 export function sessionTotals(workout: Workout) {
   const totals = { planned: 0, completed: 0, reps: 0, volume: 0, seconds: 0, distance: 0 }
   for (const exercise of workout.exercises) {
@@ -78,10 +90,10 @@ export function sessionTotals(workout: Workout) {
     for (const set of exercise.sets) {
       if (set.doneAt === undefined) continue
       totals.completed += 1
-      totals.reps += set.reps ?? 0
-      totals.volume += (set.reps ?? 0) * (set.kg ?? 0)
-      totals.seconds += set.seconds ?? 0
-      totals.distance += set.distance ?? 0
+      if (exercise.mode === 'weight' || exercise.mode === 'body' || exercise.mode === 'assisted') totals.reps += set.reps ?? 0
+      totals.volume += externalVolume(exercise.mode, set)
+      if (exercise.mode === 'time' || exercise.mode === 'distance') totals.seconds += set.seconds ?? 0
+      if (exercise.mode === 'distance') totals.distance += set.distance ?? 0
     }
   }
   totals.volume = Math.round(totals.volume * 100) / 100
@@ -132,11 +144,11 @@ export function computeRecords(workouts: WorkoutRow[], manual: PersonalRecord[] 
       const volume = volumes.get(exercise.exerciseId) ?? { exercise, value: 0 }
       for (const set of exercise.sets) {
         if (set.doneAt === undefined || set.kind === 'warmup') continue
-        const kg = set.kg ?? 0
-        const reps = set.reps ?? 0
+        const kg = exercise.mode === 'weight' ? set.kg ?? 0 : 0
+        const reps = ['weight', 'body', 'assisted'].includes(exercise.mode) ? set.reps ?? 0 : 0
         const values: Partial<Record<RecordKind, number>> = {
-          weight: kg, reps, setVolume: kg * reps, time: set.seconds, distance: set.distance,
-          estimated: kg && reps >= 1 && reps <= 10 ? (reps === 1 ? kg : kg * (1 + reps / 30)) : undefined,
+          weight: kg, reps, setVolume: kg * reps, time: ['time', 'distance'].includes(exercise.mode) ? set.seconds : undefined, distance: exercise.mode === 'distance' ? set.distance : undefined,
+          estimated: set.kind === 'work' && kg && reps >= 1 && reps <= 10 ? (reps === 1 ? kg : kg * (1 + reps / 30)) : undefined,
         }
         for (const [kind, value] of Object.entries(values) as [RecordKind, number | undefined][]) {
           if (value) consider({ ...base, id: `${row.id}:${set.id}:${kind}`, kind, kg: set.kg, reps: set.reps, value: Math.round(value * 100) / 100 })

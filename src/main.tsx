@@ -30,7 +30,7 @@ const secondary = [
   { page: 'calendar', title: 'Календарь', icon: CalendarDays }, { page: 'devices', title: 'Устройства', icon: Smartphone },
   { page: 'backup', title: 'Резервные копии', icon: Archive }, { page: 'reminders', title: 'Напоминания', icon: Bell },
 ];
-const workoutPages = new Set(['workouts', 'live', 'library', 'programs', 'records']);
+const workoutPages = new Set(['workouts', 'live', 'library', 'programs', 'records', 'strength', 'training-exchange']);
 const journalPages = new Set(['nutrition', 'water', 'sleep', 'wellbeing', 'recovery', 'body', 'progress', 'calendar', 'cycle']);
 const storageAvailable = () => navigator.storage?.persist?.().catch(() => undefined);
 function route() { return location.hash.slice(1) || 'home'; }

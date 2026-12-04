@@ -1,4 +1,5 @@
 import type { Mode } from './engine'
+import { trainingProExercises } from './catalogPro'
 
 export interface Exercise {
   id: string
@@ -14,6 +15,7 @@ export interface Exercise {
   caution: string
   notes?: string
   image?: string
+  movement?: string
 }
 
 const noGear = 'Без оборудования'
@@ -372,18 +374,42 @@ const techniqueDetails: Record<string, Pick<Exercise, 'technique' | 'mistakes' |
   'push-up': { technique: 'Ладони чуть шире плеч, корпус устойчив. Сгибайте локти и опускайте грудь контролируемо, затем выжимайтесь вверх.', mistakes: 'Провисание таза, резкое движение, слишком широкое разведение локтей.', caution: 'При необходимости используйте возвышение для рук.' },
 }
 
-export const exerciseCatalog = families.flatMap(({ rows, ...family }) =>
+const originalCatalog = families.flatMap(({ rows, ...family }) =>
   rows.split('\n').map((line): Exercise => {
     const [id, name, equipment, mode, aliases] = line.split('|')
     return {
       ...family, ...techniqueDetails[id], id, name, equipment: equipment || noGear, aliases: aliases ?? '',
-      mode: (mode || 'weight') as Mode,
+      mode: (mode || 'weight') as Mode, movement: movementOf(id, name),
       level: /snatch|clean|pistol|nordic|copenhagen|push-press|turkish/.test(id) ? 'Продвинутый'
         : /squat|press|deadlift|pull-up|row|rdl|lunge/.test(id) ? 'Средний' : 'Базовый',
     }
   }),
 )
 
+export function normalizeExerciseSearch(value: string) {
+  return value.toLocaleLowerCase('ru').replaceAll('ё', 'е').replace(/[^\p{L}\p{N}]+/gu, ' ').trim()
+}
+
+function movementOf(id: string, name: string) {
+  if (/press|push-up|dip|жим/.test(id+' '+name.toLocaleLowerCase('ru'))) return 'Жим'
+  if (/row|pull|deadlift|rdl/.test(id)) return 'Тяга'
+  if (/squat|lunge|step/.test(id)) return 'Приседание и выпад'
+  if (/curl/.test(id)) return 'Сгибание'
+  if (/extension|pushdown/.test(id)) return 'Разгибание'
+  if (/hold|plank|hang/.test(id)) return 'Удержание'
+  return 'Движение и стабилизация'
+}
+
+export const exerciseCatalog = [...originalCatalog, ...trainingProExercises]
+
+export function exerciseMatches(exercise: Exercise, query: string) {
+  const words = normalizeExerciseSearch(query).split(' ').filter(Boolean)
+  const haystack = normalizeExerciseSearch([exercise.name, exercise.id, exercise.aliases,
+    exercise.muscle, exercise.secondary, exercise.equipment, exercise.movement].join(' '))
+  return words.every(word => haystack.includes(word))
+}
+
 export const modes: Record<Mode, string> = {
+  assisted: 'Помощь × повторения',
   weight: 'Вес и повторения', body: 'Собственный вес', time: 'Время', distance: 'Время и дистанция',
 }

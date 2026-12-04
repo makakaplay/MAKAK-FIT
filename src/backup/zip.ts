@@ -237,10 +237,13 @@ async function inflate(packed: Uint8Array, expected: number): Promise<Uint8Array
   return output
 }
 
-export async function openZip(bytes: Uint8Array): Promise<Map<string, Uint8Array<ArrayBuffer>>> {
+export async function openZip(bytes: Uint8Array, limits?: { files: number; expandedBytes: number }): Promise<Map<string, Uint8Array<ArrayBuffer>>> {
   if (bytes.length < END_HEADER || bytes.length > MAX_ZIP_BYTES) throw new Error('Недопустимый размер файла ZIP.')
   const view = viewOf(bytes)
   const { entries, directory } = readDirectory(bytes, view)
+  if (limits && (entries.length > limits.files || entries.reduce((sum, entry) => sum + entry.size, 0) > limits.expandedBytes)) {
+    throw new Error('В ZIP превышен допустимый размер или количество файлов.')
+  }
   if (entries[0].offset !== 0) throw new Error('Некорректное начало ZIP.')
 
   const files = new Map<string, Uint8Array<ArrayBuffer>>()

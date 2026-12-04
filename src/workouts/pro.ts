@@ -1,4 +1,5 @@
-import type { WorkoutRow, WorkoutSet, SetKind, Workout } from './engine'
+import { externalVolume } from './engine'
+import type { Mode, WorkoutRow, WorkoutSet, SetKind, Workout } from './engine'
 
 export function previousSets(history: WorkoutRow[], exerciseId: string): WorkoutSet[] {
   const latest = [...history].sort((a, b) => b.data.startedAt - a.data.startedAt).find(row =>
@@ -53,18 +54,19 @@ export function plateLoad(total: number, bar: number, available = standardPlates
     plates: sizes.filter(p => counts.has(p)).map(kg => ({ kg, count: counts.get(kg)! })) }
 }
 
-export function exerciseTrend(history: WorkoutRow[], exerciseId: string) {
+export function exerciseTrend(history: WorkoutRow[], exerciseId: string, mode: Mode = 'weight') {
   return history.flatMap(row => {
-    const sets = row.data.exercises.filter(exercise => exercise.exerciseId === exerciseId)
+    const sets = row.data.exercises.filter(exercise => exercise.exerciseId === exerciseId && exercise.mode === mode)
       .flatMap(exercise => exercise.sets.filter(set => set.doneAt !== undefined && set.kind !== 'warmup'))
     if (!sets.length) return []
     return [{ id: row.id, date: row.date, stamp: row.data.startedAt,
-      weight: Math.max(0, ...sets.map(set => set.kg ?? 0)),
-      reps: Math.max(0, ...sets.map(set => set.reps ?? 0)),
-      volume: Math.round(sets.reduce((sum, set) => sum + (set.kg ?? 0) * (set.reps ?? 0), 0) * 100) / 100,
-      estimated: Math.max(0, ...sets.map(set => estimatedMax(set.kg, set.reps) ?? 0)),
-      seconds: Math.max(0, ...sets.map(set => set.seconds ?? 0)),
-      distance: Math.max(0, ...sets.map(set => set.distance ?? 0)),
+      weight: mode === 'weight' ? Math.max(0, ...sets.map(set => set.kg ?? 0)) : 0,
+      assistance: mode === 'assisted' ? Math.max(0, ...sets.map(set => set.kg ?? 0)) : 0,
+      reps: ['weight', 'body', 'assisted'].includes(mode) ? Math.max(0, ...sets.map(set => set.reps ?? 0)) : 0,
+      volume: Math.round(sets.reduce((sum, set) => sum + externalVolume(mode, set), 0) * 100) / 100,
+      estimated: mode === 'weight' ? Math.max(0, ...sets.filter(set => set.kind === 'work').map(set => estimatedMax(set.kg, set.reps) ?? 0)) : 0,
+      seconds: mode === 'time' || mode === 'distance' ? Math.max(0, ...sets.map(set => set.seconds ?? 0)) : 0,
+      distance: mode === 'distance' ? Math.max(0, ...sets.map(set => set.distance ?? 0)) : 0,
       sets: sets.length }]
   }).sort((a, b) => a.stamp - b.stamp)
 }
@@ -76,7 +78,7 @@ export function muscleLoad(workouts: Workout[]) {
     for (const set of exercise.sets) {
       if (set.doneAt === undefined || set.kind === 'warmup') continue
       item.sets++
-      item.volume += (set.kg ?? 0) * (set.reps ?? 0)
+      item.volume += externalVolume(exercise.mode, set)
     }
     if (item.sets) totals.set(exercise.muscle, item)
   }

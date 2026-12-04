@@ -11,4 +11,9 @@ const nativeVersion=version.split('.').slice(0,2).join('.');
 const gradle=await read('android/app/build.gradle');
 const ios=await read('ios/App/App.xcodeproj/project.pbxproj');
 if(!gradle.includes('versionName "'+nativeVersion+'"')||!ios.includes('MARKETING_VERSION = '+nativeVersion+';'))throw Error('Native versions disagree');
-log('Version consistency checked:',version);
+const androidBuild = Number(gradle.match(/\bversionCode\s+(\d+)/)?.[1]);
+const iosBuilds = [...ios.matchAll(/CURRENT_PROJECT_VERSION = (\d+);/g)].map(entry => Number(entry[1]));
+if (!Number.isSafeInteger(androidBuild) || androidBuild < 1 || !iosBuilds.length || iosBuilds.some(build => build !== androidBuild)) {
+  throw Error('Native build numbers disagree');
+}
+log('Version consistency checked:', version, 'native build', androidBuild);

@@ -1,7 +1,7 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { newId, putRecord, today, useCollection } from '../store'
-import { exerciseCatalog } from './catalog'
-import { useExercises } from './Library'
+import { exerciseCatalog, normalizeExerciseSearch } from './catalog'
+import { Library, useExercises } from './Library'
 import type { Workout } from './engine'
 
 export interface PlanItem {
@@ -11,6 +11,8 @@ export interface PlanItem {
   maxReps?: number
   kg?: number
   rest: number
+  note?: string
+  superset?: string
 }
 
 export interface Program {
@@ -20,6 +22,7 @@ export interface Program {
   days: number[]
   exercises: PlanItem[]
   archived?: boolean
+  folder?: string
   coachDraft?: boolean
 }
 
@@ -60,6 +63,7 @@ export function workoutTemplate(workout: Workout): Program {
         exerciseId: exercise.exerciseId, sets: Math.min(20, Math.max(sets.length, 1)),
         minReps: counts.length ? Math.min(...counts) : undefined, maxReps: counts.length ? Math.max(...counts) : undefined,
         kg: sets.find((set) => set.kg !== undefined)?.kg, rest: exercise.rest,
+        note: exercise.note, superset: exercise.superset,
       }
     }),
   }
@@ -71,10 +75,13 @@ function isProgram(value: unknown): value is Program {
   const count = (amount: unknown, min: number, max: number) => typeof amount === 'number' && Number.isInteger(amount) && amount >= min && amount <= max
   return typeof data.title === 'string' && data.title.trim().length > 0 && data.title.length <= 100
     && (data.coachDraft === undefined || typeof data.coachDraft === 'boolean')
+    && (data.folder === undefined || (typeof data.folder === 'string' && data.folder.length <= 60))
     && typeof data.description === 'string' && data.description.length <= 1000 && Array.isArray(data.days)
     && data.days.length <= 7 && data.days.every((day) => count(day, 0, 6))
     && Array.isArray(data.exercises) && data.exercises.length >= 1 && data.exercises.length <= 40
     && data.exercises.every((item) => item && typeof item.exerciseId === 'string' && item.exerciseId.length <= 100
+      && (item.note === undefined || (typeof item.note === 'string' && item.note.length <= 1000))
+      && (item.superset === undefined || (typeof item.superset === 'string' && item.superset.length <= 30))
       && count(item.sets, 1, 20) && count(item.rest, 0, 900)
       && (item.minReps === undefined || count(item.minReps, 1, 999))
       && (item.maxReps === undefined || count(item.maxReps, item.minReps ?? 1, 999))
@@ -89,6 +96,17 @@ export function Programs({ start }: { start: (title: string, program?: Program) 
   const [plan, setPlan] = useState<Program | null>(null)
   const [date, setDate] = useState(today())
   const [message, setMessage] = useState('')
+  const [folder, setFolder] = useState('')
+  const [query, setQuery] = useState('')
+  const [sort, setSort] = useState('title')
+  const [picker, setPicker] = useState<number | null>(null)
+  const [exerciseHistory, setExerciseHistory] = useState('')
+  const dragged = useRef<number | null>(null)
+  const folders = [...new Set(programs.map(item => item.folder?.trim()).filter(Boolean))].sort()
+  const visible = [...programs.filter(item => !item.archived || showArchived), ...builtInPrograms]
+    .filter(item => (!folder || (item.folder?.trim() || 'Без папки') === folder) &&
+      normalizeExerciseSearch(item.title + ' ' + item.description).includes(normalizeExerciseSearch(query)))
+  if (sort === 'title') visible.sort((a, b) => a.title.localeCompare(b.title, 'ru'))
 
   async function save(program: Program) {
     if (!isProgram(program) || program.exercises.some((item) => !catalog.some((exercise) => exercise.id === item.exerciseId))) {
@@ -96,7 +114,7 @@ export function Programs({ start }: { start: (title: string, program?: Program) 
       return
     }
     try {
-      await putRecord('programs', { ...program, title: program.title.trim() })
+      await putRecord('programs', { ...program, title: program.title.trim(), folder: program.folder?.trim() || undefined })
       setEditing(null)
       setMessage('Программа сохранена.')
     } catch {
@@ -108,6 +126,17 @@ export function Programs({ start }: { start: (title: string, program?: Program) 
     setEditing((current) => current && ({ ...current, exercises: current.exercises.map((item, position) => position === index ? { ...item, ...changes } : item) }))
   }
 
+  function moveItem(from: number, to: number) {
+    setEditing(current => {
+      if (!current || from === to || to < 0 || to >= current.exercises.length) return current
+      const exercises = [...current.exercises]
+      const [item] = exercises.splice(from, 1)
+      if (!item) return current
+      exercises.splice(to, 0, item)
+      return { ...current, exercises }
+    })
+  }
+
   async function importTemplate(file: File) {
     try {
       if (file.size > 200_000) throw Error()
@@ -117,8 +146,8 @@ export function Programs({ start }: { start: (title: string, program?: Program) 
         setMessage('Шаблон ссылается на упражнения, которых нет в этой библиотеке.')
         return
       }
-      const { title, description, days, exercises } = value
-      setEditing({ id: newId(), title, description, days: [...new Set(days)], exercises, coachDraft: value.coachDraft === true })
+      const { title, description, days, exercises, folder } = value
+      setEditing({ id: newId(), title, description, days: [...new Set(days)], exercises, folder, coachDraft: value.coachDraft === true })
       setMessage('Проверьте шаблон и сохраните его.')
     } catch {
       setMessage('Не удалось прочитать шаблон программы.')
@@ -134,6 +163,11 @@ export function Programs({ start }: { start: (title: string, program?: Program) 
     window.setTimeout(() => URL.revokeObjectURL(url), 1000)
   }
 
+  if (exerciseHistory) return <Library initialExercise={exerciseHistory} historyFirst close={() => setExerciseHistory('')}/>
+  if (editing && picker !== null) return <Library close={() => setPicker(null)} choose={exercise => {
+    updateItem(picker, { exerciseId: exercise.id })
+    setPicker(null)
+  }}/>
   if (editing) return (
     <form className="panel stack" onSubmit={(event) => { event.preventDefault(); void save(editing) }}>
       <h1 className="workout-page-title">Программа тренировки</h1>
@@ -141,14 +175,27 @@ export function Programs({ start }: { start: (title: string, program?: Program) 
         onChange={(event) => setEditing({ ...editing, title: event.target.value })} /></label>
       <label className="field">Описание <textarea maxLength={1000} value={editing.description}
         onChange={(event) => setEditing({ ...editing, description: event.target.value })} /></label>
+      <label className="field">Папка<input maxLength={60} list="program-folders" value={editing.folder ?? ''} onChange={event => setEditing({ ...editing, folder: event.target.value })}/></label>
+      <datalist id="program-folders">{folders.map(name => <option key={name} value={name}/>)}</datalist>
       <fieldset className="workout-fieldset"><legend>Дни занятий</legend><div className="row workout-actions">
         {weekDays.map(([id, label]) => <label className="row" key={id}><input type="checkbox" checked={editing.days.includes(id)}
           onChange={(event) => setEditing({ ...editing, days: event.target.checked ? [...editing.days, id] : editing.days.filter((day) => day !== id) })} />{label}</label>)}
       </div></fieldset>
       {editing.exercises.map((item, index) => (
-        <fieldset className="workout-fieldset stack" key={index}><legend>Упражнение {index + 1}</legend>
+        <fieldset className="workout-fieldset stack" key={index} onDragOver={event => event.preventDefault()} onDrop={event => {
+          event.preventDefault()
+          if (dragged.current !== null) moveItem(dragged.current, index)
+          dragged.current = null
+        }}><legend>Упражнение {index + 1}</legend>
           <label className="field">Упражнение <select required value={item.exerciseId} onChange={(event) => updateItem(index, { exerciseId: event.target.value })}>
             <option value="">Выберите</option>{catalog.map((entry) => <option key={entry.id} value={entry.id}>{entry.name}</option>)}</select></label>
+          <div className="row workout-actions">
+            <span className="program-grip" draggable onDragStart={event => { dragged.current = index; event.dataTransfer.setData('text/plain', String(index)); event.dataTransfer.effectAllowed = 'move' }} onDragEnd={() => { dragged.current = null }} aria-hidden="true">⠿</span>
+            <button type="button" className="btn" disabled={index === 0} onClick={() => moveItem(index, index - 1)} aria-label="Переместить упражнение вверх">↑</button>
+            <button type="button" className="btn" disabled={index === editing.exercises.length - 1} onClick={() => moveItem(index, index + 1)} aria-label="Переместить упражнение вниз">↓</button>
+            <button type="button" className="btn" onClick={() => setPicker(index)}>Поиск по библиотеке</button>
+            {item.exerciseId && <button type="button" className="btn" onClick={() => setExerciseHistory(item.exerciseId)}>История</button>}
+          </div>
           <div className="grid workout-form-grid">
             {([
               ['sets', 'Подходы', 1, 20, 1], ['minReps', 'От повторений', 1, 999, 1],
@@ -160,7 +207,13 @@ export function Programs({ start }: { start: (title: string, program?: Program) 
                 onChange={(event) => updateItem(index, { [field]: event.target.value === '' ? undefined : event.target.valueAsNumber })} /></label>
             ))}
           </div>
-          <button type="button" className="btn" onClick={() => setEditing({ ...editing, exercises: editing.exercises.filter((_, position) => position !== index) })}>Удалить упражнение</button>
+          <div className="grid workout-form-grid">
+            <label className="field">Группа упражнений<input maxLength={30} value={item.superset ?? ''} onChange={event => updateItem(index, { superset: event.target.value })}/></label>
+            <label className="field">Заметка<input maxLength={1000} value={item.note ?? ''} onChange={event => updateItem(index, { note: event.target.value })}/></label>
+          </div>
+          <button type="button" className="btn" onClick={() => {
+            if (window.confirm('Удалить упражнение из шаблона?')) setEditing({ ...editing, exercises: editing.exercises.filter((_, position) => position !== index) })
+          }}>Удалить упражнение</button>
         </fieldset>
       ))}
       <div className="row workout-actions">
@@ -194,18 +247,27 @@ export function Programs({ start }: { start: (title: string, program?: Program) 
           <button className="btn" type="button" onClick={() => setPlan(null)}>Отмена</button>
         </form>}
       </div>
+      <div className="panel grid workout-form-grid">
+        <label className="field">Поиск программ<input type="search" value={query} onChange={event => setQuery(event.target.value)}/></label>
+        <label className="field">Папка<select value={folder} onChange={event => setFolder(event.target.value)}>
+          <option value="">Все папки</option><option>Без папки</option>{folders.filter(name => name !== 'Без папки').map(name => <option key={name}>{name}</option>)}
+        </select></label>
+        <label className="field">Порядок<select value={sort} onChange={event => setSort(event.target.value)}><option value="title">По названию</option><option value="saved">Свои перед готовыми</option></select></label>
+      </div>
+      {visible.length === 0 && <p className="empty">Шаблоны по этим условиям не найдены.</p>}
       <div className="grid workout-program-grid">
-        {[...programs.filter((item) => !item.archived || showArchived), ...builtInPrograms].map((program) => {
+        {visible.map((program) => {
           const starter = program.id.startsWith('starter-')
           return (
             <article className="panel stack" key={program.id}>
-              <div><p className="eyebrow">{starter ? 'Готовая программа' : program.archived ? 'Архив' : 'Моя программа'}</p><h3>{program.title}</h3></div>
+              <div><p className="eyebrow">{starter ? 'Готовая программа' : program.archived ? 'Архив' : 'Моя программа'}</p><h3>{program.title}</h3>{program.folder && <small className="muted">{program.folder}</small>}</div>
               {program.description && <p className="muted">{program.description}</p>}
               <details><summary>Упражнения ({program.exercises.length})</summary>
                 <ul>{program.exercises.map((item, index) => <li key={index}>
                   {catalog.find((exercise) => exercise.id === item.exerciseId)?.name ?? 'Упражнение удалено'} · {item.sets} подх.
                   {item.minReps !== undefined && ` · ${item.minReps}${item.maxReps && item.minReps !== item.maxReps ? `–${item.maxReps}` : ''} повт.`}
-                  {item.kg !== undefined && ` · ${item.kg} кг`}
+                  {item.kg !== undefined && ` · ${item.kg} кг`} · {item.rest} с отдыха
+                  {item.superset?.trim() && ` · группа ${item.superset.trim()}`}{item.note && ` · ${item.note}`}
                 </li>)}</ul>
               </details>
               {program.days.length > 0 && <p className="muted">{weekDays.filter(([day]) => program.days.includes(day)).map(([, label]) => label).join(' · ')}</p>}

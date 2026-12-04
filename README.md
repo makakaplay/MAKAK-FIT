@@ -1,4 +1,6 @@
-# MAKAK FIT 3.0 · Signature Edition
+# MAKAK FIT 4.0 · Training Pro Edition
+
+[Изменения и проверка версии 4.0](TRAINING_PRO_4.0.md).
 
 [Signature Edition: release criteria and outstanding verification](SIGNATURE_3.0.md).
 

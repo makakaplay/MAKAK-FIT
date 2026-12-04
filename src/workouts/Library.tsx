@@ -1,23 +1,27 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import type { FormEvent } from 'react'
 import { deleteRecord, newId, putRecord, useCollection } from '../store'
-import { exerciseCatalog, modes } from './catalog'
+import { exerciseCatalog, exerciseMatches, modes } from './catalog'
 import type { Exercise } from './catalog'
 import type { Mode, WorkoutRow } from './engine'
-import { ExerciseProgress } from './ProPanels'
+import { ExerciseHistory } from './TrainingAnalytics'
 import { ExerciseMotion } from './ExerciseMotion'
 import { hasDemo } from './motion'
 
 export function useExercises() {
   const personal = useCollection<Exercise>('exercises')
-  return [...exerciseCatalog, ...personal]
+  return useMemo(() => [...exerciseCatalog, ...personal.filter(item => !builtIn.has(item.id))], [personal])
 }
 
 interface LibraryProps {
   choose?: (exercise: Exercise) => void
   close?: () => void
+  initialExercise?: string
+  historyFirst?: boolean
+  openWorkout?: (id: string) => void
 }
 
+const builtIn = new Set(exerciseCatalog.map(item => item.id))
 const muscles = Array.from(new Set(exerciseCatalog.map((exercise) => exercise.muscle))).sort()
 const equipmentOptions = Array.from(new Set(exerciseCatalog.map((exercise) => exercise.equipment))).sort()
 const emptyExercise: Exercise = {
@@ -25,7 +29,7 @@ const emptyExercise: Exercise = {
   mode: 'weight', level: 'Базовый', technique: '', mistakes: '', caution: '', notes: '',
 }
 
-export function Library({ choose, close }: LibraryProps) {
+export function Library({ choose, close, initialExercise = '', historyFirst = false, openWorkout }: LibraryProps) {
   const catalog = useExercises()
   const history = useCollection<WorkoutRow>('workouts')
   const saved = useCollection<{id: string; note?: string; favorite?: boolean}>('exerciseFavorites')
@@ -33,19 +37,24 @@ export function Library({ choose, close }: LibraryProps) {
   const [muscle, setMuscle] = useState('')
   const [equipment, setEquipment] = useState('')
   const [filter, setFilter] = useState('all')
-  const [selectedId, setSelectedId] = useState('')
+  const [selectedId, setSelectedId] = useState(initialExercise)
+  const [historyOpen, setHistoryOpen] = useState(historyFirst)
+  const programs = useCollection<{id: string; exercises: { exerciseId: string }[]}>('programs')
   const [limit, setLimit] = useState(30)
   const [editing, setEditing] = useState<Exercise | null>(null)
   const [error, setError] = useState('')
-  const lastResult = new Map<string, number>()
+  const lastResult = useMemo(() => {
+  const result = new Map<string, number>()
   for (const row of history) {
     for (const exercise of row.data.exercises) {
       if (exercise.sets.some((set) => set.doneAt !== undefined)) {
         const time = row.data.endedAt ?? row.data.startedAt
-        lastResult.set(exercise.exerciseId, Math.max(time, lastResult.get(exercise.exerciseId) ?? 0))
+        result.set(exercise.exerciseId, Math.max(time, result.get(exercise.exerciseId) ?? 0))
       }
     }
   }
+  return result
+  }, [history])
   const selected = catalog.find((exercise) => exercise.id === selectedId)
   const filtered = catalog.filter((exercise) => (
     (!muscle || exercise.muscle === muscle)
@@ -53,7 +62,7 @@ export function Library({ choose, close }: LibraryProps) {
     && (filter !== 'favorites' || saved.some((favorite) => favorite.id === exercise.id && favorite.favorite))
     && (filter !== 'recent' || lastResult.has(exercise.id))
     && (filter !== 'animated' || hasDemo(exercise.id))
-    && `${exercise.name} ${exercise.aliases} ${exercise.muscle} ${exercise.equipment}`.toLocaleLowerCase('ru').includes(query.trim().toLocaleLowerCase('ru'))
+    && exerciseMatches(exercise, query)
   ))
   if (filter === 'recent') filtered.sort((a, b) => (lastResult.get(b.id) ?? 0) - (lastResult.get(a.id) ?? 0))
 
@@ -135,15 +144,14 @@ export function Library({ choose, close }: LibraryProps) {
 
   if (selected) {
     const savedDetails = saved.find((favorite) => favorite.id === selected.id)
-    const sessions = history.filter((row) => row.data.exercises.some((exercise) => exercise.exerciseId === selected.id
-      && exercise.sets.some((set) => set.doneAt !== undefined))).sort((a, b) => b.data.startedAt - a.data.startedAt)
     const alternatives = catalog.filter((exercise) => exercise.muscle === selected.muscle && exercise.mode === selected.mode
       && exercise.id !== selected.id).slice(0, 3)
     const imageIsRaster = selected.image && /^data:image\/(png|jpeg|webp);base64,/.test(selected.image)
     return (
       <section className="panel stack">
         <div className="row workout-actions">
-          <button className="btn" onClick={() => setSelectedId('')}>← К упражнениям</button>
+          <button className="btn" onClick={() => { setSelectedId(''); setHistoryOpen(false) }}>← К упражнениям</button>
+          {close && <button className="btn" onClick={close}>Закрыть</button>}
           {choose && <button className="btn primary" onClick={() => choose(selected)}>Выбрать</button>}
           {selected.id.startsWith('custom-') && <button className="btn" onClick={() => setEditing(selected)}>Изменить</button>}
           <button className="btn" aria-pressed={Boolean(savedDetails?.favorite)}
@@ -157,15 +165,17 @@ export function Library({ choose, close }: LibraryProps) {
           <h1 className="workout-page-title">{selected.name}</h1>
           {selected.aliases && <p className="muted">{selected.aliases}</p>}
         </div>
-        {hasDemo(selected.id) ? <ExerciseMotion key={selected.id} exerciseId={selected.id}/> : <p className="muted">Для этого упражнения пока нет отдельной анимации. Используйте описание техники.</p>}
+        <button className="btn align-start" aria-expanded={historyOpen} onClick={() => setHistoryOpen(value => !value)}>{historyOpen ? 'Скрыть историю упражнения' : 'История упражнения'}</button>
+        {historyOpen && <ExerciseHistory key={'history-' + selected.id} exercise={selected} history={history} openWorkout={openWorkout}/>}
+        {hasDemo(selected.id) ? <ExerciseMotion key={'motion-' + selected.id} exerciseId={selected.id}/> : <p className="muted">Для этого упражнения пока нет отдельной анимации. Используйте описание техники.</p>}
         {imageIsRaster && <img className="exercise-image" src={selected.image} alt={selected.name} />}
-        <p>{[selected.equipment, selected.level, modes[selected.mode]].join(' · ')}</p>
+        <p>{[selected.equipment, selected.movement, selected.level, modes[selected.mode]].filter(Boolean).join(' · ')}</p>
         {selected.secondary && <p><strong>Дополнительная нагрузка</strong> {selected.secondary}</p>}
         {selected.technique && <p><strong>Техника</strong> {selected.technique}</p>}
         {selected.mistakes && <p><strong>Частые ошибки</strong> {selected.mistakes}</p>}
         {selected.caution && <p><strong>Предосторожности</strong> {selected.caution}</p>}
         {selected.notes && <p>{selected.notes}</p>}
-        <form className="row workout-actions" key={selected.id} onSubmit={(event) => {
+        <form className="row workout-actions" key={'note-' + selected.id} onSubmit={(event) => {
           event.preventDefault()
           const note = String(new FormData(event.currentTarget).get('note') ?? '').trim()
           void putRecord('exerciseFavorites', { ...savedDetails, id: selected.id, note })
@@ -178,13 +188,10 @@ export function Library({ choose, close }: LibraryProps) {
         <div className="row workout-actions">{alternatives.map((exercise) => (
           <button className="btn" key={exercise.id} onClick={() => setSelectedId(exercise.id)}>{exercise.name}</button>
         ))}</div>
-        <h3>Динамика результатов</h3>
-        <ExerciseProgress key={selected.id} history={history} exerciseId={selected.id}/>
-        <h3>Выполнение</h3>
-        {sessions.length ? <ul>{sessions.slice(0, 12).map((row) => (
-          <li key={row.id}><time dateTime={row.date}>{row.date}</time> · {row.data.title}</li>
-        ))}</ul> : <p className="muted">Выполненных подходов пока нет.</p>}
         {selected.id.startsWith('custom-') && <button className="btn danger" onClick={() => {
+          if (programs.some(program => program.exercises.some(item => item.exerciseId === selected.id))) {
+            setError('Сначала замените упражнение в связанных программах.'); return
+          }
           if (window.confirm('Удалить упражнение из личной библиотеки? Тренировки сохранятся.')) {
             void deleteRecord('exercises', selected.id).then(() => setSelectedId('')).catch(() => setError('Не удалось удалить упражнение.'))
           }
@@ -222,8 +229,9 @@ export function Library({ choose, close }: LibraryProps) {
         {filtered.slice(0, limit).map((exercise) => (
           <div className="row workout-heading workout-list-row" key={exercise.id}>
             <button type="button" className="workout-text-button" onClick={() => setSelectedId(exercise.id)}>
-              <strong>{exercise.name}</strong>
-              <span className="muted">{exercise.muscle} · {exercise.equipment}{hasDemo(exercise.id) && <span className="motion-inline"> · MOTION</span>}</span>
+              <span className="exercise-list-copy"><strong>{exercise.name}</strong>
+              <span className="muted">{exercise.muscle} · {exercise.equipment}{hasDemo(exercise.id) && <span className="motion-inline"> · MOTION</span>}</span></span>
+              <img className="exercise-thumb" src={import.meta.env.BASE_URL + 'brand/emblem.webp'} alt="" loading="lazy"/>
             </button>
             {choose && <button className="btn" onClick={() => choose(exercise)} aria-label={`Выбрать: ${exercise.name}`}>＋</button>}
           </div>

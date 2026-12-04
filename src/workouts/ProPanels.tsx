@@ -1,13 +1,22 @@
 import { useState } from 'react'
 import { duration } from './engine'
-import type { WorkoutRow, WorkoutSet, Workout } from './engine'
+import type { Mode, WorkoutRow, WorkoutSet, Workout } from './engine'
 import { exerciseTrend, muscleLoad, plateLoad, standardPlates } from './pro'
 
+import { displayWeight } from './liveExperience'
+
 const num = (value: number) => value.toLocaleString('ru', { maximumFractionDigits: 2 })
-export function setLabel(set: WorkoutSet) {
-  return [set.kg !== undefined && num(set.kg) + ' кг', set.reps !== undefined && num(set.reps) + ' повт.',
-    set.seconds !== undefined && duration(set.seconds), set.distance !== undefined && num(set.distance) + ' км'].filter(Boolean).join(' · ')
+export function setLabel(set: WorkoutSet, pounds = false, mode?: Mode) {
+  return [
+    (!mode || mode === 'weight' || mode === 'assisted') && set.kg !== undefined
+      && (mode === 'assisted' ? 'Помощь ' : '') + num(displayWeight(set.kg, pounds)) + (pounds ? ' фунт' : ' кг'),
+    (!mode || ['weight', 'body', 'assisted'].includes(mode)) && set.reps !== undefined && num(set.reps) + ' повт.',
+    (!mode || mode === 'time' || mode === 'distance') && set.seconds !== undefined && duration(set.seconds),
+    (!mode || mode === 'distance') && set.distance !== undefined && num(set.distance) + ' км',
+  ].filter(Boolean).join(' · ')
 }
+
+export const setKinds = { warmup: 'Разминка', work: 'Рабочий', drop: 'Дроп-сет' } as const
 
 export function PlateCalculator({ initial }: { initial?: number }) {
   const [total, setTotal] = useState(initial ?? 60)
@@ -29,20 +38,23 @@ export function PlateCalculator({ initial }: { initial?: number }) {
   </section>
 }
 
-const metrics = { weight: 'Макс. вес, кг', reps: 'Макс. повторы', volume: 'Объём, кг', estimated: 'Оценка 1ПМ, кг', seconds: 'Время подхода, с', distance: 'Дистанция, км' } as const
-export function ExerciseProgress({ history, exerciseId }: { history: WorkoutRow[]; exerciseId: string }) {
-  const points = exerciseTrend(history, exerciseId)
+const metrics = { assistance: 'Макс. записанная помощь, кг', weight: 'Макс. вес, кг', reps: 'Макс. повторы', volume: 'Объём, кг', estimated: 'Оценка 1ПМ, кг', seconds: 'Время подхода, с', distance: 'Дистанция, км' } as const
+export function ExerciseProgress({ history, exerciseId, mode = 'weight' }: { history: WorkoutRow[]; exerciseId: string; mode?: Mode }) {
+  const points = exerciseTrend(history, exerciseId, mode)
   const available = (Object.keys(metrics) as (keyof typeof metrics)[]).filter(key => points.some(p => p[key] > 0))
   const [choice, setChoice] = useState<keyof typeof metrics>('weight')
+  const [pointId, setPointId] = useState('')
   const metric = available.includes(choice) ? choice : available[0]
   if (!points.length || !metric) return <p className="muted">График появится после завершённых рабочих подходов.</p>
   const visible = points.filter(p => p[metric] > 0).slice(-12)
   const max = Math.max(1, ...visible.map(p => p[metric]))
   const first = visible[0], last = visible.at(-1)!
+  const selected = visible.find(point => point.id === pointId)
   return <div className="stack pro-chart">
     <label className="field">Показатель<select value={metric} onChange={e => setChoice(e.target.value as keyof typeof metrics)}>{available.map(key => <option key={key} value={key}>{metrics[key]}</option>)}</select></label>
     <div className="row between"><strong>{num(last[metric])}</strong><span className="muted">{visible.length > 1 ? 'Изменение: ' + (last[metric] > first[metric] ? '+' : '') + num(last[metric] - first[metric]) : 'Первая запись'}</span></div>
-    <div className="pro-bars" aria-label="Последние результаты">{visible.map(p => <div key={p.id} title={p.date + ': ' + num(p[metric])}><span className="pro-bar-fill" style={{ height: (p[metric] / max * 100) + '%' }}/></div>)}</div>
+    <div className="pro-bars" aria-label="Последние результаты">{visible.map(p => <button type="button" className="pro-chart-bar" key={p.id} aria-label={p.date + ', ' + num(p[metric])} aria-pressed={pointId === p.id} onClick={() => setPointId(p.id)}><span className="pro-bar-fill" style={{ height: (p[metric] / max * 100) + '%' }}/></button>)}</div>
+    {selected && <p className="muted" role="status">{selected.date} · {num(selected[metric])}</p>}
     <div className="row between muted"><small>{first.date}</small><small>{last.date}</small></div>
     <details><summary>Значения по тренировкам</summary><ul>{visible.map(p => <li key={p.id}>{p.date} · {num(p[metric])}</li>)}</ul></details>
     {metric === 'estimated' && <p className="muted">Приблизительная оценка по формуле Эпли, только 1–10 повторений. Не цель для максимальной попытки.</p>}

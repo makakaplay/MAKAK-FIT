@@ -201,3 +201,59 @@
 .coach-cycle-dates > div { background:var(--surface);border:1px solid var(--line);border-radius:11px;padding:.55rem;display:grid;gap:.15rem; }
 .coach-cycle-dates small,.coach-cycle-dates span { color:var(--muted);font-size:.72rem; }
 .coach-cycle-dates strong { color:var(--accent);font-variant-numeric:tabular-nums;font-size:1.05rem; }
+
+/* Training Pro */
+.exercise-thumb { width: 40px; height: 40px; flex: 0 0 40px; object-fit: cover; border-radius: 12px; }
+.workout-text-button:has(.exercise-list-copy) { display: flex; flex-direction: row; align-items: center; justify-content: space-between; gap: .75rem; }
+.exercise-list-copy { display: grid; min-width: 0; gap: .15rem; overflow-wrap: anywhere; }
+.live-exercise-title { display: flex; gap: .7rem; align-items: center; min-width: 0; }
+.live-exercise-title h2 { overflow-wrap: anywhere; }
+.live-rest > summary { cursor: pointer; min-height: 44px; }
+.live-rest[open] > summary { margin-bottom: .65rem; }
+.live-rest[open] > * + * { margin-top: .55rem; }
+.live-rest > summary h2, .live-rest > summary p { margin: 0; }
+.live-set-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 7.5rem), 1fr)); align-items: end; gap: .5rem; }
+.live-set-grid > * { min-width: 0; }
+.live-set-grid .field { font-size: .79rem; }
+.live-set-grid .btn { min-height: 44px; }
+.live-set-adjust .btn { min-height: 38px; padding: .3rem .6rem; font-size: .8rem; }
+.workout-set { gap: .55rem; padding: .65rem; }
+.program-grip { cursor: grab; padding: .35rem; font-size: 1.25rem; }
+.pro-bars > .pro-chart-bar { flex: 1; min-width: 0; padding: 0; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); display: flex; align-items: end; overflow: hidden; }
+.pro-chart-bar[aria-pressed=true] { border-color: var(--accent); }
+.training-muscles { display: grid; grid-template-columns: 72px minmax(0, 1fr); align-items: start; gap: .9rem; }
+.workout-live:has(.pro-live-dock) { padding-bottom: 4.5rem; }
+.workout-live:not(.live-focus) .pro-live-dock { z-index: 15; }
+@media (max-width: 760px) {
+  .workout-live:not(.live-focus) .pro-live-dock { bottom: calc(3.9rem + env(safe-area-inset-bottom)); }
+}
+@media (max-width: 475px) {
+  .live-focus-dock .btn { flex: 1 1 75px; min-height: 44px; }
+  .live-set-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .live-set-grid .workout-complete { grid-column: auto; }
+}
+@media (max-width: 767px) {
+  .workout-live:has(input:focus, textarea:focus, select:focus) .pro-live-dock { visibility: hidden; }
+}
+.training-muscles { grid-template-columns: minmax(105px, 190px) minmax(0, 1fr); align-items: center; }
+.training-muscle-map { position: relative; width: 100%; aspect-ratio: 160 / 235; }
+.training-muscle-map svg { width: 100%; height: 100%; }
+.muscle-map-marker { position: absolute; transform: translate(-50%,-50%); width: 26px; height: 26px; border: 0; border-radius: 50%; background: transparent; padding: 0; display: grid; place-items: center; cursor: pointer; }
+.muscle-map-marker::before { content: ''; width: 10px; height: 10px; border: 2px solid var(--accent); background: var(--surface); border-radius: 50%; }
+.muscle-map-marker[aria-pressed=true]::before { background: var(--accent); outline: 2px solid var(--text); }
+.muscle-map-marker:disabled { opacity: .35; cursor: default; }
+.workout-text-button:has(.exercise-list-copy) { flex: 1; text-align: left; }
+.live-exercise-options { min-width: 0; }
+.live-exercise-options > summary { cursor: pointer; padding: .3rem 0; color: var(--muted); }
+.live-exercise-options[open] > .grid { margin: .45rem 0; }
+@media (min-width: 761px) {
+  .workout-live:not(.live-focus) .pro-live-dock { left: var(--side-width); }
+}
+@media (max-width: 475px) {
+  .training-muscles { grid-template-columns: minmax(100px, 36%) minmax(0, 1fr); align-items: start; gap: .65rem; }
+  .training-muscles h2 { font-size: 1rem; line-height: 1.25; }
+}
+@media (max-width: 360px) {
+  .strength-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .strength-metrics span { overflow-wrap: normal; }
+}

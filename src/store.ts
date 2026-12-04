@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react';
 import { z } from 'zod';
+import type { WorkoutRow } from './workouts/engine';
 
 export interface Row { id: string }
 export type Dataset = Record<string, Row[]>;
@@ -269,6 +270,33 @@ export async function writeRecords(operations: Write[], removals: Removal[] = []
     for (const { collection, id } of removals) store.delete([collection, id]);
     for (const { collection, row } of operations) store.put({ collection, id: row.id, row });
   }, [...new Set([...operations, ...removals].map(operation => operation.collection))]);
+}
+
+export class WorkoutConflict extends Error {
+  constructor() {
+    super('Черновик изменён в другой вкладке. Откройте сохранённую версию заново.');
+  }
+}
+
+// Compare and change the draft in the same transaction. The completion and
+// removal are atomic, including when several tabs try to finish it together.
+export async function changeActiveWorkout(expected?: WorkoutRow, draft?: WorkoutRow, completed?: WorkoutRow) {
+  let conflict = false;
+  await mutate(store => {
+    const read = store.get(['activeWorkout', 'current']);
+    read.onsuccess = () => {
+      const current = read.result?.row as WorkoutRow | undefined;
+      if (current?.data.startedAt !== expected?.data.startedAt ||
+          current?.data.revision !== expected?.data.revision) {
+        conflict = true;
+        return;
+      }
+      if (draft) store.put({ collection: 'activeWorkout', id: 'current', row: draft });
+      else store.delete(['activeWorkout', 'current']);
+      if (completed) store.add({ collection: 'workouts', id: completed.id, row: completed });
+    };
+  }, completed ? ['activeWorkout', 'workouts'] : ['activeWorkout']);
+  if (conflict) throw new WorkoutConflict();
 }
 
 export function putRecord<T extends Row>(collection: string, row: T) {
