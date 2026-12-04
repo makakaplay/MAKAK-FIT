@@ -13,6 +13,7 @@ const Workouts = lazy(() => import('./workouts/Workouts').then(module => ({ defa
 const Journals = lazy(() => import('./journals/Journals').then(module => ({ default: module.Journals })));
 const Backup = lazy(() => import('./backup/Backup').then(module => ({ default: module.Backup })));
 const Devices = lazy(() => import('./devices').then(module => ({ default: module.Devices })));
+const Coach = lazy(() => import('./workouts/Coach').then(module => ({ default: module.Coach })));
 
 const primary = [
   { page: 'home', title: 'Главная', icon: House }, { page: 'workouts', title: 'Тренировки', icon: Dumbbell },
@@ -20,6 +21,7 @@ const primary = [
   { page: 'profile', title: 'Профиль', icon: UserRound },
 ];
 const secondary = [
+  { page: 'coach', title: 'Тренер MAKAK', icon: Activity },
   { page: 'progress', title: 'Прогресс', icon: BarChart3 }, { page: 'recovery', title: 'Восстановление', icon: HeartPulse },
   { page: 'body', title: 'Замеры тела', icon: Scale }, { page: 'wellbeing', title: 'Самочувствие', icon: Activity },
   { page: 'calendar', title: 'Календарь', icon: CalendarDays }, { page: 'devices', title: 'Устройства', icon: Smartphone },
@@ -122,6 +124,7 @@ function App() {
             : workoutPages.has(page) ? <Workouts page={page} navigate={navigate}/>
             : journalPages.has(page) ? <Journals key={date ?? page} page={page} navigate={navigate} date={date}/>
             : page === 'backup' ? <div className="page-content stack"><header className="page-heading"><p className="eyebrow">ЛОКАЛЬНЫЕ ДАННЫЕ</p><h1>Резервные копии</h1></header><Backup/></div>
+            : page === 'coach' ? <Coach navigate={navigate}/>
             : page === 'devices' ? <Devices/>
             : page === 'reminders' ? <Reminders enabled={!!settings.reminders} />
             : page === 'profile' || page === 'settings' ? <ProfilePage key={page + profile.id} page={page} profile={profile} settings={settings} navigate={navigate}/>

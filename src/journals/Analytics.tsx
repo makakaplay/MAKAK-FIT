@@ -1,10 +1,11 @@
 import { useMemo, useState } from 'react';
 import type { HealthRecord } from '../devices';
+import { useCoach } from '../workouts/Coach';
 import { newId, putRecord, today, useCollection } from '../store';
 import { activeSeconds, computeRecords, recordLabels, sessionTotals, type PersonalRecord, type WorkoutRow } from '../workouts/engine';
 import { DateField, Empty, JournalForm, Remove, Section, Spark, num, stringValue, useJournalSettings, type Point } from './common';
 import {
-  average, combinedSleep, descending, formatDate, formatMinutes, groupDates, privateChart, recoveryAssessment, totals,
+  average, combinedSleep, descending, formatDate, formatMinutes, groupDates, privateChart, totals,
   type BodyEntry, type CycleEntry, type JournalProfile, type MealEntry, type PlannedWorkout, type SleepEntry, type WaterEntry, type WellbeingEntry,
 } from './model';
 
@@ -165,15 +166,8 @@ export function Progress({ navigate }: Props) {
 }
 
 export function Recovery({ navigate }: Props) {
-  const logs = useSleep();
-  const wellbeing = useCollection<WellbeingEntry>('wellbeing');
-  const workouts = useCollection<WorkoutRow>('workouts');
+  const { assessment: result } = useCoach();
   const health = useCollection<HealthRecord>('healthRecords');
-  const onDate = today();
-  const recent = workouts.filter(row => row.date >= daysAgo(1) && row.date <= onDate);
-  const heavy = recent.filter(row => row.data.exercises.some(exercise => exercise.sets.some(set => set.doneAt !== undefined && set.kind !== 'warmup' && (set.rpe ?? 0) >= 9))).length;
-  const checkin = wellbeing.find(row => row.date === onDate) ?? null;
-  const result = recoveryAssessment(checkin, logs.filter(row => row.date >= daysAgo(7) && row.date <= onDate), recent.length, heavy);
   const healthFacts = [
     { label: 'Пульс в покое', key: 'restingHeartRate', unit: ' уд/мин' },
     { label: 'Вариабельность пульса', key: 'hrv', unit: ' мс' },
@@ -193,6 +187,7 @@ export function Recovery({ navigate }: Props) {
       <div className="journey-actions">
         <button className="btn primary" onClick={() => navigate('wellbeing')}>Записать самочувствие</button>
         <button className="btn" onClick={() => navigate('sleep')}>Открыть сон</button>
+        <button className="btn" onClick={() => navigate('coach')}>Тренер MAKAK</button>
       </div>
     </Section>
     {!!healthFacts.length && <Section title="Показатели с устройств"><Facts facts={healthFacts} /></Section>}

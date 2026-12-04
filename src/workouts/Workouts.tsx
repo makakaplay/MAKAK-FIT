@@ -43,7 +43,7 @@ export function Workouts({ page, navigate }: WorkoutsProps) {
         ...exercise, id: newId(), sets: exercise.sets.map((set) => newSet(set)),
       })) : (program?.exercises ?? []).flatMap((item) => {
         const exercise = catalog.find((row) => row.id === item.exerciseId)
-        return exercise ? [makeExercise(exercise, history, item.sets, { kg: item.kg, reps: item.minReps, rest: item.rest })] : []
+        return exercise ? [makeExercise(exercise, program?.coachDraft ? [] : history, item.sets, { kg: item.kg, reps: item.minReps, rest: item.rest })] : []
       })
       if (program?.exercises.length && exercises.length !== program.exercises.length) {
         setMessage('В программе есть удалённые упражнения. Замените их перед запуском.')
@@ -116,6 +116,7 @@ export function Workouts({ page, navigate }: WorkoutsProps) {
               )}
             </>}
           </section>
+          <button type="button" className="btn" onClick={() => navigate('coach')}>Тренер MAKAK · подобрать черновик</button>
           <button type="button" className="btn" aria-expanded={tools} onClick={() => setTools(!tools)}>{tools ? 'Скрыть инструменты PRO' : 'Инструменты PRO · блины и нагрузка'}</button>
           {tools && <><PlateCalculator/><MuscleSummary workouts={history.filter(row => row.date >= today(new Date(Date.now() - 6 * 86400000)) && row.date <= today()).map(row => row.data)}/><p className="muted">Нагрузка за последние 7 календарных дней.</p></>}
           <section className="panel stack">

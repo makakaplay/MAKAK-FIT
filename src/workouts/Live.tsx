@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
-import { deleteRecord, newId, putRecord, today, useCollection, writeRecords } from '../store'
-import { recoveryAssessment } from '../journals/model'
-import type { SleepEntry, WellbeingEntry } from '../journals/model'
+import { deleteRecord, newId, putRecord, useCollection, writeRecords } from '../store'
+import { useCoach } from './Coach'
 import type { Exercise } from './catalog'
 import { activeSeconds, computeRecords, duration, newSet, restSeconds, sessionTotals } from './engine'
 import type { RestTimer, SetKind, Workout, WorkoutExercise, WorkoutRow, WorkoutSet } from './engine'
@@ -90,12 +89,7 @@ export function Live({ entry, history, saved, canceled }: LiveProps) {
   const [calculator, setCalculator] = useState<number | null>(null)
   const [weightStep, setWeightStep] = useState(2.5)
   const [saveStatus, setSaveStatus] = useState<'saving' | 'saved' | 'failed'>(pending?.failed ? 'failed' : pending ? 'saving' : 'saved')
-  const recent = history.filter((entry) => Date.now() - (entry.data.endedAt ?? entry.data.startedAt) < 48 * 3600000)
-  const heavy = recent.filter((entry) => entry.data.exercises.some((exercise) => exercise.sets.some((set) =>
-    set.doneAt !== undefined && set.kind !== 'warmup' && (set.rpe ?? 0) >= 8))).length
-  const checkin = useCollection<WellbeingEntry>('wellbeing').filter((row) => row.date === today()).at(-1)
-  const sleeps = useCollection<SleepEntry>('sleep')
-  const recovery = recoveryAssessment(checkin ?? null, sleeps, recent.length, heavy)
+  const { assessment: recovery } = useCoach()
   const manual = useCollection<import('./engine').PersonalRecord>('manualRecords')
   const preferences = useCollection<{id: string; sound?: boolean; vibrate?: boolean}>('workoutPreferences').find((row) => row.id === 'rest')
   const left = restSeconds(workout.rest, now)
@@ -348,10 +342,11 @@ export function Live({ entry, history, saved, canceled }: LiveProps) {
             void putRecord('workoutPreferences', { ...preferences, id: 'rest', vibrate: event.target.checked }).catch(() => setError('Не удалось сохранить настройки вибрации.'))} />Вибрация</label>
         </div>
       </div>
-      <details className="panel workout-live-advice">
+      <details className={'panel workout-live-advice coach-status coach-' + recovery.level} open={recovery.level === 'stop' || recovery.level === 'rest'}>
         <summary>{recovery.label}</summary>
         <p>{recovery.advice}</p>
         {recovery.factors.length > 0 && <ul>{recovery.factors.map((factor) => <li key={factor}>{factor}</li>)}</ul>}
+        {recovery.missing.length > 0 && <p className="muted">Не хватает: {recovery.missing.join('; ')}</p>}
       </details>
       {calculator !== null && <div className="stack"><PlateCalculator key={calculator} initial={calculator}/><button type="button" className="btn" onClick={() => setCalculator(null)}>Закрыть калькулятор</button></div>}
       <div className="panel row between"><span>Шаг изменения веса</span><div className="pill-list">{[0.5, 1, 2.5, 5].map(step => <button type="button" className={'chip' + (step === weightStep ? ' selected' : '')} aria-pressed={step === weightStep} key={step} onClick={() => setWeightStep(step)}>{step.toLocaleString('ru')} кг</button>)}</div></div>

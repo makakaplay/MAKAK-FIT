@@ -145,7 +145,7 @@ export function Dashboard({ profile, settings, navigate, active }: { profile: Pr
         <p className="muted">{totalWeek ? 'Завершено за неделю: ' + totalWeek : 'За последние 7 дней нет завершённых тренировок.'}</p>
       </section>
       <div className="stack">
-        <section className="panel stack recommendation"><h2><Sparkles size={20}/> Восстановление</h2><p>{hint}</p><button className="btn subtle align-start" onClick={() => navigate('recovery')}>Подробнее <ArrowRight size={16}/></button></section>
+        <section className="panel stack recommendation"><h2><Sparkles size={20}/> Восстановление</h2><p>{hint}</p><div className="row"><button className="btn subtle align-start" onClick={() => navigate('recovery')}>Подробнее <ArrowRight size={16}/></button><button className="btn subtle" onClick={() => navigate('coach')}>Тренер MAKAK</button></div></section>
         <section className="panel stack">
           <h2><Calendar size={19}/> План</h2>
           {nextPlan ? <p>{dateLabel(nextPlan.date)} · {nextPlan.title}</p> : <p className="muted">Предстоящих тренировок в календаре нет.</p>}

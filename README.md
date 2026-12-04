@@ -1,4 +1,6 @@
-# MAKAK FIT 1.3 · Workout PRO
+# MAKAK FIT 1.4 · Intelligent Coach
+
+Локальный помощник и правила: [COACH_1.4.md](COACH_1.4.md).
 
 Новые тренировочные инструменты: [WORKOUT_1.3.md](WORKOUT_1.3.md).
 

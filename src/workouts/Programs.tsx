@@ -20,6 +20,7 @@ export interface Program {
   days: number[]
   exercises: PlanItem[]
   archived?: boolean
+  coachDraft?: boolean
 }
 
 const starterPlans: [string, string, string, string[], number[]][] = [
@@ -69,6 +70,7 @@ function isProgram(value: unknown): value is Program {
   const data = value as Program
   const count = (amount: unknown, min: number, max: number) => typeof amount === 'number' && Number.isInteger(amount) && amount >= min && amount <= max
   return typeof data.title === 'string' && data.title.trim().length > 0 && data.title.length <= 100
+    && (data.coachDraft === undefined || typeof data.coachDraft === 'boolean')
     && typeof data.description === 'string' && data.description.length <= 1000 && Array.isArray(data.days)
     && data.days.length <= 7 && data.days.every((day) => count(day, 0, 6))
     && Array.isArray(data.exercises) && data.exercises.length >= 1 && data.exercises.length <= 40
@@ -116,7 +118,7 @@ export function Programs({ start }: { start: (title: string, program?: Program) 
         return
       }
       const { title, description, days, exercises } = value
-      setEditing({ id: newId(), title, description, days: [...new Set(days)], exercises })
+      setEditing({ id: newId(), title, description, days: [...new Set(days)], exercises, coachDraft: value.coachDraft === true })
       setMessage('Проверьте шаблон и сохраните его.')
     } catch {
       setMessage('Не удалось прочитать шаблон программы.')

@@ -279,3 +279,10 @@ button.selected,.chip.selected { color: var(--text); background: color-mix(in sr
   .hero-copy { max-width: 78%; }
   .hero-right { opacity: .7; }
 }
+
+/* 1.4 coach: status is always explained in text, not color alone. */
+.coach-status { border-inline-start: 4px solid var(--accent); }
+.coach-stop,.coach-rest { border-inline-start-color: var(--danger); }
+.coach-cautious,.coach-unknown { border-inline-start-color: var(--warning); }
+.coach-factors { margin: 0; padding-inline-start: 1.3rem; display: grid; gap: .35rem; }
+.coach-plan { padding: .8rem; border: 1px solid var(--line); background: var(--surface); border-radius: 12px; overflow-wrap: anywhere; }
