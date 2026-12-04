@@ -1,3 +1,4 @@
+import {log} from 'node:console';
 import {readFile} from 'node:fs/promises';
 const read=p=>readFile(p,'utf8');
 const pkg=JSON.parse(await read('package.json'));
@@ -10,4 +11,4 @@ const nativeVersion=version.split('.').slice(0,2).join('.');
 const gradle=await read('android/app/build.gradle');
 const ios=await read('ios/App/App.xcodeproj/project.pbxproj');
 if(!gradle.includes('versionName "'+nativeVersion+'"')||!ios.includes('MARKETING_VERSION = '+nativeVersion+';'))throw Error('Native versions disagree');
-console.log('Version consistency checked:',version);
+log('Version consistency checked:',version);
