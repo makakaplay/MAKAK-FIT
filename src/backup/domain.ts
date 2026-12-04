@@ -17,7 +17,7 @@ const rating = z.number().int().min(1).max(5).optional()
 const mode = z.enum(['weight', 'body', 'time', 'distance'])
 const food = z.object({
   id, name: text, brand: text.optional(), barcode: shortText.optional(), source: shortText.optional(),
-  kcal: count, protein: count, fat: count, carbs: count, fiber: count.optional(),
+  kcal: count, protein: count, fat: count, carbs: count, fiber: count.optional(), calciumMg: count.optional(), ironMg: count.optional(),
 })
 const workoutOptions = z.object({
   data: z.object({
@@ -43,7 +43,7 @@ const checks: Record<string, z.ZodType> = {
     theme: z.enum(['Neon', 'AMOLED', 'Arctic', 'Rose', 'Ocean', 'Crimson', 'Forest', 'Gold', 'Graphite', 'Custom']),
     autoTheme: z.boolean().optional(), customAccent: z.string().regex(/^#[\da-f]{6}$/i).optional(),
     glow: number.min(0).max(100).optional(), animation: z.boolean().optional(), dashboard: stringList.optional(),
-    hidden: stringList.optional(), reminders: z.boolean().optional(),
+    hidden: stringList.optional(), reminders: z.boolean().optional(), lockAfterBackground: z.boolean().optional(),
   }),
   journalSettings: z.object({
     id: local, hideCalories: z.boolean().optional(), hideBodyCharts: z.boolean().optional(),
@@ -68,7 +68,7 @@ const checks: Record<string, z.ZodType> = {
     exerciseId: id, exercise: text, kind: z.enum(['weight', 'reps', 'setVolume', 'estimated', 'volume', 'time', 'distance']),
     value: positive, date, kg: count.optional(), reps: count.optional(), source: z.enum(['workout', 'manual']), workoutId: id.optional(),
   }),
-  nutrition: z.object({ meal: shortText, productId: id.optional(), brand: text.optional(), fiber: count.optional(), photo }),
+  nutrition: z.object({ meal: shortText, productId: id.optional(), brand: text.optional(), source: shortText.optional(), fiber: count.optional(), calciumMg: count.optional(), ironMg: count.optional(), photo }),
   products: food,
   recipes: z.object({
     name: text, yieldGrams: positive.max(1_000_000), notes: text.optional(),

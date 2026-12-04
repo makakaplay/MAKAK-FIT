@@ -33,7 +33,7 @@ function MuscleMap({groups}:{groups:ReturnType<typeof trainingStats>['groups']})
         {side==='front'&&<g fill="var(--muted)"><ellipse cx="72" cy="27" rx="2.6" ry="3.1"/><ellipse cx="88" cy="27" rx="2.6" ry="3.1"/><ellipse cx="80" cy="36" rx="11" ry="7" opacity=".55"/></g>}
         <path d="M64 44 L96 44 Q115 42 125 61 L141 113 150 146 139 157 128 154 116 121 106 96 105 137 110 190 110 231 115 246 90 246 80 172 70 246 45 246 50 231 50 190 55 137 54 96 44 121 32 154 21 157 10 146 19 113 35 61 Q45 42 64 44Z" fill="var(--raised)" stroke="var(--line)" strokeWidth="2"/>
         {side==='back'&&<path d="M82 143 Q135 152 142 177 Q148 197 130 211" fill="none" stroke="var(--line)" strokeWidth="9" strokeLinecap="round"/>}
-        {shapes.filter(s=>s[side]).map(s=>{const amount=counts.get(s.name)??0;return <path key={s.name} d={s[side]} fill={amount?'var(--accent)':'var(--surface)'} opacity={amount?.25+.75*amount/max:1} stroke={picked===s.name?'var(--text)':'var(--line)'} strokeWidth={picked===s.name?2:1.2}><title>{s.name}: {amount} рабочих подходов</title></path>})}
+        {shapes.filter(s=>s[side]).map(s=>{const amount=counts.get(s.name)??0;return <path key={s.name} d={s[side]} fill={amount?'var(--accent)':'var(--surface)'} opacity={amount ? 0.25+0.75*amount/max : 1} stroke={picked===s.name?'var(--text)':'var(--line)'} strokeWidth={picked===s.name?2:1.2}><title>{s.name}: {amount} рабочих подходов</title></path>})}
       </svg><small className="muted">{side==='front'?'Спереди':'Сзади'}</small>
     </div>)}</div>
     <p className="muted">Цвет отражает число записанных рабочих подходов относительно самой частой группы за период. Это схематичная карта, не оценка физиологической нагрузки.</p>

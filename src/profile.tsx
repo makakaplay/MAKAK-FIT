@@ -26,7 +26,7 @@ export type Profile = Row & {
 export type Settings = Row & {
   theme: Theme; autoTheme?: boolean; customAccent?: string; glow?: number; animation?: boolean;
   dashboard?: string[]; hidden?: string[]; reminders?: boolean;
-  compactLive?: boolean; haptics?: boolean; quickActions?: boolean;
+  compactLive?: boolean; haptics?: boolean; quickActions?: boolean; lockAfterBackground?: boolean;
 };
 export const defaultSettings: Settings = { id: 'local', theme: 'Neon', animation: true, glow: 65 };
 const weekdays = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'];
@@ -239,13 +239,15 @@ export function ProfilePage({ profile, settings, page, navigate }: {
         <label className="field">PIN, 4–12 цифр<input type="password" inputMode="numeric" pattern="[0-9]{4,12}" required value={pin} onChange={e => setPin(e.target.value)} autoComplete="new-password"/></label>
         <button className="btn" type="submit">Установить</button>
       </form>}
+      {pinActive && <><label className="check"><input type="checkbox" checked={!!settings.lockAfterBackground} onChange={e=>change({lockAfterBackground:e.target.checked})}/> Блокировать экран после 5 минут в фоне (кроме активной тренировки)</label><button className="btn align-start" type="button" onClick={()=>window.dispatchEvent(new Event('makak-lock-now'))}>Заблокировать сейчас</button></>}
+      <p className="muted">PIN — защита интерфейса, не шифрование базы. Для хранения резервных копий используйте пароль архива и системную блокировку устройства.</p>
       {message && <p role="status">{message}</p>}
     </section>
     <section className="panel stack">
       <h2><Shield size={20}/> Локальные данные</h2>
-      <button className="btn align-start" onClick={() => navigate('backup')}><Download size={18}/> Резервные копии</button>
+      <button className="btn align-start" onClick={() => navigate('backup')}><Download size={18}/> Резервные копии и перенос</button>
       <label className="check"><input type="checkbox" checked={remove} onChange={e => setRemove(e.target.checked)}/> Подтверждаю удаление профиля и всех записей с этого устройства</label>
-      <button className="btn danger align-start" disabled={!remove} onClick={() => void setScheduledRemindersEnabled(false).then(deleteAllRecords).then(() => { localStorage.removeItem('makak-pin'); navigate('home'); }).catch(() => undefined)}>Удалить все данные</button>
+      <button className="btn danger align-start" disabled={!remove} onClick={() => void setScheduledRemindersEnabled(false).then(deleteAllRecords).then(() => { localStorage.removeItem('makak-pin'); localStorage.removeItem('makak-last-transfer'); navigate('home'); }).catch(() => undefined)}>Удалить все данные</button>
     </section>
   </div>;
   return <div className="stack page-content">

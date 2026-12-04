@@ -275,8 +275,9 @@ export function deleteRecord(collection: string, id: string) {
   return writeRecords([], [{ collection, id }]);
 }
 
-export async function importRecords(data: Dataset, mode: 'merge' | 'replace', expected?: Dataset) {
+export async function importRecords(data: Dataset, mode: 'merge' | 'replace' | 'update', expected?: Dataset) {
   const checked = validateDataset(data);
+  if (mode === 'update' && !expected) throw new Error('Для обновления требуется проверенная локальная копия.');
   let conflict = false;
   await transaction('readwrite', store => {
     const apply = () => {
@@ -284,7 +285,7 @@ export async function importRecords(data: Dataset, mode: 'merge' | 'replace', ex
       for (const [collection, rows] of Object.entries(checked)) {
         for (const row of rows) {
           const entry = { collection, id: row.id, row };
-          if (mode === 'replace') store.put(entry);
+          if (mode === 'replace' || mode === 'update') store.put(entry);
           else {
             const existing = store.getKey([collection, row.id]);
             existing.onsuccess = () => { if (existing.result === undefined) store.add(entry); };
@@ -292,7 +293,7 @@ export async function importRecords(data: Dataset, mode: 'merge' | 'replace', ex
         }
       }
     };
-    if (mode === 'replace' && expected) {
+    if ((mode === 'replace' || mode === 'update') && expected) {
       const current = store.getAll();
       current.onsuccess = () => {
         const actual: Dataset = {};
@@ -305,7 +306,7 @@ export async function importRecords(data: Dataset, mode: 'merge' | 'replace', ex
     } else apply();
     return () => undefined;
   });
-  if (conflict) throw new Error('Данные изменились после создания копии. Скачайте свежую копию и повторите замену.');
+  if (conflict) throw new Error('Данные изменились после проверки. Сравните записи заново и повторите операцию.');
   channel?.postMessage('changed');
   await refresh();
 }

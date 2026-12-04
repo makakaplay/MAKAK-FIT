@@ -5,6 +5,7 @@ import { offerDownload, shareDownload, type DownloadItem } from './download'
 import { BackupPasswordRequired, createBackup, readBackup, type BackupPreview } from './format'
 import { MAX_ZIP_BYTES } from './zip'
 import './backup.css'
+import { Transfer } from './Transfer'
 
 const LABELS: Record<string, string> = {
   profile: 'Профиль', settings: 'Настройки приложения', workouts: 'Завершённые тренировки',
@@ -149,6 +150,7 @@ export function Backup({ onRestored }: { onRestored?: () => void } = {}) {
 
   const summary = preview && Object.entries(preview.data).filter(([, records]) => records.length)
   return <div className="backup-screen stack">
+    {!onRestored && <Transfer/>}
     {!onRestored && <section className="panel stack" aria-labelledby="export-title">
       <header className="backup-header row">
         <div className="backup-icon"><Archive size={22} aria-hidden="true" /></div>

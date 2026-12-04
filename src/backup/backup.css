@@ -19,3 +19,6 @@
 .backup-counts dd { margin: 0; font-variant-numeric: tabular-nums; }
 .backup-actions { flex-wrap: wrap; }
 .backup-error { border-color: var(--danger, #ef4444); }
+
+.transfer-row { border-top: 1px solid var(--line); padding-block: .8rem; overflow-wrap:anywhere; }
+.transfer-row p { margin:0; }

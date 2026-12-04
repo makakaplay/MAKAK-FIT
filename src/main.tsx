@@ -63,11 +63,19 @@ function Lock({ unlock }: { unlock: () => void }) {
   async function check(event: FormEvent) {
     event.preventDefault();
     if (busy) return;
+    const blockedUntil = Number(sessionStorage.getItem('makak-pin-retry') || 0);
+    if (Date.now() < blockedUntil) { setMessage('Повторите через '+Math.ceil((blockedUntil-Date.now())/1000)+' сек.'); return; }
     setBusy(true);
     try {
       const digest = JSON.parse(localStorage.getItem('makak-pin') ?? 'null') as { salt: number[]; value: string } | null;
-      if (!digest || await hashPin(pin, new Uint8Array(digest.salt)) === digest.value) unlock();
-      else setMessage('PIN-код не совпадает.');    
+      if (!digest || await hashPin(pin, new Uint8Array(digest.salt)) === digest.value) {
+        sessionStorage.removeItem('makak-pin-retry');sessionStorage.removeItem('makak-pin-failures');unlock();
+      } else {
+        const failures = Number(sessionStorage.getItem('makak-pin-failures') || 0)+1;
+        sessionStorage.setItem('makak-pin-failures',String(failures));
+        if(failures>=5){sessionStorage.setItem('makak-pin-retry',String(Date.now()+30000));sessionStorage.setItem('makak-pin-failures','0');setMessage('Слишком много попыток. Повторите через 30 сек.');}
+        else setMessage('PIN-код не совпадает.');
+      }    
     } catch { setMessage('Проверку PIN-кода не удалось выполнить.'); }
     finally { setBusy(false); setPin(''); }
   }
@@ -95,6 +103,20 @@ function App() {
     window.addEventListener('hashchange', changed);
     return () => window.removeEventListener('hashchange', changed);
   }, []);
+  useEffect(() => {
+    let hiddenAt = document.visibilityState === 'hidden' ? Date.now() : 0;
+    const lock = () => { if (!live && localStorage.getItem('makak-pin')) { setMenu(false); setLocked(true); } };
+    const visibility = () => {
+      if (document.visibilityState === 'hidden') hiddenAt = Date.now();
+      else {
+        if (settings.lockAfterBackground && hiddenAt && Date.now() - hiddenAt >= 300000) lock();
+        hiddenAt = 0;
+      }
+    };
+    document.addEventListener('visibilitychange',visibility);
+    window.addEventListener('makak-lock-now',lock);
+    return () => {document.removeEventListener('visibilitychange',visibility);window.removeEventListener('makak-lock-now',lock);};
+  }, [live, settings.lockAfterBackground]);
   function navigate(next: string) { setMenu(false); navigation(next); }
   if (!ready) return <main className="onboard-shell"><section className="panel stack onboard-card"><Brand/>{error ? <><p role="alert">{error}</p><button className="btn" onClick={() => void retryStore()}>Повторить</button></> : <Loading/>}</section></main>;
   if (locked && profile) return <Lock unlock={() => setLocked(false)}/>;

@@ -1,4 +1,6 @@
-# MAKAK FIT 1.8 · Advanced Analytics
+# MAKAK FIT 1.9 · Personal Ecosystem
+
+Защищённый перенос и ограничения: [ECOSYSTEM_1.9.md](ECOSYSTEM_1.9.md).
 
 Методика статистики и отчётов: [ANALYTICS_1.8.md](ANALYTICS_1.8.md).
 
