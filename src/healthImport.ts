@@ -89,7 +89,7 @@ export async function appleXmlHealth(text:string,from:string,to:string,keys:stri
   // Apple exports include a DOCTYPE. Strip the declaration before parsing,
   // reject entity declarations; never insert imported markup into the DOM.
   if(/<!ENTITY/i.test(text))throw new Error('XML с объявлениями сущностей не поддерживается.');
-  const cleaned=text.replace(/<!DOCTYPE[^\[]*(?:\[[\s\S]*?\]\s*)?>/i,'');
+  const cleaned=text.replace(/<!DOCTYPE[^[]*(?:\[[\s\S]*?\]\s*)?>/i,'');
   const doc=new DOMParser().parseFromString(cleaned,'application/xml');
   if(doc.querySelector('parsererror')||doc.documentElement.localName!=='HealthData')throw new Error('Ожидался export.xml из Apple Health.');
   const selected=new Set(keys), records:HealthRecord[]=[];

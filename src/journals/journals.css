@@ -111,3 +111,29 @@
 .sleep-day-grid { display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); gap:.35rem; }
 .sleep-day-grid span { display:grid; place-items:center; min-height:34px; border-radius:8px; border:1px solid var(--line); background:var(--surface); color:var(--muted); }
 .sleep-day-grid span.logged { color:var(--text); background:color-mix(in srgb,var(--accent) 15%,var(--surface)); border-color:var(--accent); font-weight:750; }
+
+/* Advanced Analytics */
+.muscle-map-pair { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:1rem; max-width:440px; margin-inline:auto; }
+.muscle-map-pair > div { align-items:center; min-width:0; }
+.muscle-map-pair svg { width:100%; max-height:285px; }
+.muscle-key { display:flex; flex-wrap:wrap; gap:.4rem; }
+.analytics-compare { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,145px),1fr)); gap:.5rem; }
+.analytics-compare > div { display:grid; gap:.35rem; }
+.analytics-compare strong,.analytics-correlation { font-variant-numeric:tabular-nums; font-size:1.25rem; }
+.analytics-correlation { display:block; font-size:2rem; }
+.analytics-scatter { width:100%; max-width:500px; height:auto; border:1px solid var(--line); background:var(--surface); border-radius:12px; }
+.analytics-report { display:grid; gap:.6rem; padding:1rem; background:var(--surface); border:1px solid var(--line); border-radius:12px; }
+.analytics-report .row { flex-wrap:wrap; }
+.analytics-print-only { display:none; }
+@media print {
+  @page { size:A4; margin:15mm; }
+  body:has(.analytics-print-only) { background:#fff!important; color:#111!important; }
+  body:has(.analytics-print-only) * { visibility:hidden; }
+  body:has(.analytics-print-only) .analytics-print-only,body:has(.analytics-print-only) .analytics-print-only * { visibility:visible; color:#111!important; background:#fff!important; }
+  body:has(.analytics-print-only) .analytics-print-only { display:block; position:absolute; inset:0 auto auto 0; width:100%; box-sizing:border-box; z-index:9999; }
+  body:has(.analytics-print-only) .route-surface { animation:none; translate:none; }
+  body:has(.analytics-print-only) .analytics-print-only table { width:100%; border-collapse:collapse; font-size:11pt; }
+  body:has(.analytics-print-only) .analytics-print-only td,body:has(.analytics-print-only) .analytics-print-only th { text-align:left; padding:6pt; border-bottom:1px solid #ccc; }
+  body:has(.analytics-print-only) .analytics-print-only tr { break-inside:avoid; }
+  body:has(.analytics-print-only) .analytics-print-only thead { display:table-header-group; }
+}

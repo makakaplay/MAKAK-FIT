@@ -72,6 +72,13 @@ test('female profile, all themes, offline journals and planning', async ({ conte
   await expect(page.getByRole('heading', { name: 'Тренер MAKAK' })).toBeVisible();
   await expect(page.getByText('Низкая энергия.', { exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Сохранить черновик' })).toHaveCount(0);
+  await page.goto('./#progress');
+  await expect(page.getByRole('heading', { name: 'Карта мышц' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Персональный отчёт' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Сохранить HTML-отчёт' })).toBeVisible();
+  const reportDownload = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Сохранить HTML-отчёт' }).click();
+  expect((await reportDownload).suggestedFilename()).toBe('MAKAK_FIT_Report_2026-04-04.html');
   await page.goto('./#calendar?date=2026-04-04');
   await page.getByRole('button', { name: 'Запланировать тренировку' }).click();
   await page.getByLabel('Название тренировки').fill('Тренировка с резинками');

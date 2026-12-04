@@ -22,30 +22,30 @@ async function removeStaleShareCache() {
 }
 
 export async function shareDownload({ bytes, name }: NativeDownload) {
-  if (!(await Share.canShare()).value) throw new Error('В текущей системе недоступен выбор приложения для сохранения ZIP.')
+  if (!(await Share.canShare()).value) throw new Error('В текущей системе недоступен выбор приложения для сохранения файла.')
   await removeStaleShareCache()
   const folder = `${CACHE}/${crypto.randomUUID()}`
   try {
     const { uri } = await Filesystem.writeFile({ path: `${folder}/${name}`, data: encodeBase64(bytes),
       directory: Directory.Cache, recursive: true })
-    await Share.share({ title: name, dialogTitle: 'Сохранить резервную копию', files: [uri] })
+    await Share.share({ title: name, dialogTitle: 'Сохранить файл', files: [uri] })
   } catch (reason) {
     await removeShareCache(folder)
     const message = reason instanceof Error ? reason.message : String(reason)
-    throw new Error(/cancel/i.test(message) ? 'Сохранение ZIP отменено.' : 'Системе не удалось сохранить ZIP. Повторите попытку.')
+    throw new Error(/cancel/i.test(message) ? 'Сохранение файла отменено.' : 'Системе не удалось сохранить файл. Повторите попытку.')
   }
   // The receiving Android app may still need the content URI after the chooser returns.
   window.setTimeout(() => { void removeShareCache(folder) }, TEN_MINUTES)
 }
 
-export async function offerDownload(bytes: Uint8Array<ArrayBuffer>, name: string): Promise<DownloadItem> {
+export async function offerDownload(bytes: Uint8Array<ArrayBuffer>, name: string, mime = 'application/zip'): Promise<DownloadItem> {
   if (Capacitor.isNativePlatform()) {
     const item: NativeDownload = { kind: 'native', bytes, name }
     await shareDownload(item)
     return item
   }
 
-  const href = URL.createObjectURL(new Blob([bytes], { type: 'application/zip' }))
+  const href = URL.createObjectURL(new Blob([bytes], { type: mime }))
   const link = document.createElement('a')
   link.href = href
   link.download = name

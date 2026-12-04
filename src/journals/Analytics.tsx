@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import type { HealthRecord } from '../devices';
 import { useCoach } from '../workouts/Coach';
 import { RecoveryContext } from './RecoveryPro';
+import { AdvancedPanels } from './AdvancedPanels';
 import { newId, putRecord, today, useCollection } from '../store';
 import { activeSeconds, computeRecords, recordLabels, sessionTotals, type PersonalRecord, type WorkoutRow } from '../workouts/engine';
 import { DateField, Empty, JournalForm, Remove, Section, Spark, num, stringValue, useJournalSettings, type Point } from './common';
@@ -105,6 +106,7 @@ export function Progress({ navigate }: Props) {
       </div>}
       {first > last && <p className="journey-error" role="alert">Начальная дата должна быть раньше конечной или совпадать с ней.</p>}
     </Section>
+    {first <= last && <AdvancedPanels range={{start:first,end:last}} history={workouts} logs={sleeps} wellbeing={wellbeing} meals={meals} water={water} hideCalories={hidden}/>}
     <div className="journey-analytics-grid">
       <Section title="Тренировки" actions={<button className="btn" onClick={() => navigate('workouts')}>История</button>}>
         {sessions.length ? <>

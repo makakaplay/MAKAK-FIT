@@ -1,4 +1,6 @@
-# MAKAK FIT 1.7 · Wearable Connect
+# MAKAK FIT 1.8 · Advanced Analytics
+
+Методика статистики и отчётов: [ANALYTICS_1.8.md](ANALYTICS_1.8.md).
 
 Расширенный локальный импорт и ограничения: [WEARABLE_1.7.md](WEARABLE_1.7.md).
 
