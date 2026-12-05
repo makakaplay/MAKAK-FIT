@@ -7,7 +7,7 @@ import { APP_VERSION } from '../version';
 import { ApiError, call, errorText, isSignedIn, recoverEmailSession, signIn, signOut, type CloudProfile } from './client';
 import { Records, Empty } from './CloudRecords';
 import { General, Health, Overview, Training, type Report } from './CloudAnalytics';
-import { getRange, labels, periods, stampLabel, type Period, type Range } from './presentation';
+import { formatRange, getRange, labels, periods, stampLabel, type Period, type Range } from './presentation';
 import { QuickEntry } from './QuickEntry';
 import { CloudConsent } from './CloudConsent';
 import './cloud.css';
@@ -67,7 +67,7 @@ function Navigation({items= tabs,active,label,className}:{items?:typeof tabs;act
 }
 function FitContent({page,profile,rev,refresh,exit,signedOut}:{page:Page;profile:CloudProfile;rev:number;refresh:()=>void;exit:()=>void;signedOut:()=>void}) {
   const settings=useSettings();
-  const [period,setPeriod]=useState<Period>(page==='history'?'week':'today');
+  const [period,setPeriod]=useState<Period>('week');
   const [custom,setCustom]=useState<Range>({});
   const [compare,setCompare]=useState(false);
   const [compareRange,setCompareRange]=useState<Range>({});
@@ -134,6 +134,11 @@ function FitContent({page,profile,rev,refresh,exit,signedOut}:{page:Page;profile
   }
   const visibleReport=report?.key===key?report.data:null;
   const visibleHistory=history?.key===key?history:null;
+  const periodLabel=formatRange({from,to});
+  const listSection=visibleHistory&&<section className="panel stack">
+    <h2>{page==='workouts'?'Записанные тренировки':page==='history'&&deleted?'Корзина':'Записи'}</h2>
+    <Records key={page+':'+deleted} profile={profile} rows={visibleHistory.rows} changed={refresh} onMore={visibleHistory.next&&!busy?()=>void more():undefined} editable/>
+  </section>;
   const title=page==='home'?'Обзор здоровья':page==='workouts'?'Тренировки':page==='analytics'?'Общая аналитика':page==='history'?'История записей':page==='profile'?'Профиль и настройки':health.find(([id])=>id===section)?.[1];
   return <main id="fit-panel" tabIndex={-1} className="app-content cf-content">
     <header className="cf-heading">
@@ -147,7 +152,9 @@ function FitContent({page,profile,rev,refresh,exit,signedOut}:{page:Page;profile
     {page==='profile'?<Suspense fallback={<div className="panel" role="status">Загрузка настроек…</div>}><CloudSettings key={profile.id} profile={profile} settings={settings} refresh={refresh} exit={exit}/></Suspense>:<>
       {isHealth&&<nav aria-label="Разделы здоровья" className="cf-sections">{health.map(([id,label])=><a key={id} href={'#'+id} aria-current={section===id?'page':undefined}>{label}</a>)}</nav>}
       <div className="panel cf-period">
-        <label className="field">Период<select value={period} onChange={event=>setPeriod(event.target.value as Period)}>{periods.map(([id,text])=><option key={id} value={id}>{text}</option>)}</select></label>
+        <label className="field">Период<select aria-describedby="fit-period-dates" value={period} onChange={event=>setPeriod(event.target.value as Period)}>{periods.map(([id,text])=><option key={id} value={id}>{text}</option>)}</select></label>
+        <small id="fit-period-dates" className="cf-period-dates">{periodLabel}</small>
+        {period==='today'&&<button type="button" className="btn" onClick={()=>setPeriod('week')}>Последние 7 дней</button>}
         {period==='custom'&&<><label className="field">С даты<input type="date" value={custom.from??''} onChange={event=>setCustom({...custom,from:event.target.value||undefined})}/></label>
           <label className="field">По дату<input type="date" value={custom.to??''} onChange={event=>setCustom({...custom,to:event.target.value||undefined})}/></label></>}
         {page==='analytics'&&<label className="field cf-check"><input type="checkbox" checked={compare} onChange={event=>setCompare(event.target.checked)}/> Сравнить периоды</label>}
@@ -165,12 +172,13 @@ function FitContent({page,profile,rev,refresh,exit,signedOut}:{page:Page;profile
       </form>}
       {error&&<div className="panel row between cf-wrap" role="alert"><span>{error}</span><button className="btn" onClick={refresh}>Повторить</button></div>}
       {busy&&!visibleReport&&!visibleHistory&&<p className="panel cf-status" role="status">Загрузка записей…</p>}
+      {page==='workouts'&&listSection}
       {visibleReport&&(
-        page==='home'?<Overview report={visibleReport} profile={profile} changed={refresh}/>:
+        page==='home'?<Overview report={visibleReport} profile={profile} changed={refresh} periodLabel={periodLabel}/>:
         page==='workouts'?<Training report={visibleReport}/>:
         page==='analytics'?<General report={visibleReport} comparison={compare?comparison:null}/>:
         isHealth?<Health report={visibleReport} section={section}/>:null)}
-      {visibleHistory&&<section className="panel stack"><h2>{page==='history'&&deleted?'Корзина':'Записи'}</h2><Records key={page+':'+deleted} profile={profile} rows={visibleHistory.rows} changed={refresh} onMore={visibleHistory.next&&!busy?()=>void more():undefined} editable/></section>}
+      {page!=='workouts'&&listSection}
     </>}
   </main>;
 }

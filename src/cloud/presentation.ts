@@ -20,9 +20,16 @@ export function heading(row: Input) {
     case 'recovery': return row.data.readiness!==undefined?'Готовность '+num(row.data.readiness,'/ 10'):'Самочувствие';
   }
 }
-export const periods = [['today','Сегодня'],['yesterday','Вчера'],['week','Неделя'],['month','Месяц'],['quarter','3 месяца'],['half','Полгода'],['year','Год'],['all','Весь период'],['custom','Свои даты']] as const;
+export const periods = [['today','Сегодня'],['yesterday','Вчера'],['week','Последние 7 дней'],['month','Месяц'],['quarter','3 месяца'],['half','Полгода'],['year','Год'],['all','Весь период'],['custom','Свои даты']] as const;
 export type Period = typeof periods[number][0];
 export type Range = {from?:string;to?:string};
+const formatDay = (day: string) => day.split('-').reverse().join('.');
+export function formatRange({from,to}: Range): string {
+  if (from && to) return from===to?formatDay(from):formatDay(from)+' – '+formatDay(to);
+  if (from) return 'С '+formatDay(from);
+  if (to) return 'До '+formatDay(to);
+  return 'Все даты';
+}
 const monthShift = (day: string, delta: number) => {
   const [year, month, dayOfMonth] = day.split('-').map(Number);
   const date = new Date(Date.UTC(year,month-1+delta,1,12));

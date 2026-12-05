@@ -18,6 +18,7 @@
 .cf-controls,.cf-period,.cf-wrap { flex-wrap: wrap; }
 .cf-controls,.cf-period { display: flex; gap: .8rem 1rem; align-items: flex-end; }
 .cf-period .field,.cf-controls .field { min-width: 0; flex: 1 1 135px; }
+.cf-period-dates { flex: 0 0 100%; }
 .cf-period .field input,.cf-period .field select { width: 100%; }
 .cf-check { display: flex; flex-direction: row; align-items: center; justify-content: flex-start; min-height: 42px; }
 .cf-check input[type=checkbox],.cf-permissions input { width: 19px; height: 19px; accent-color: var(--accent); }

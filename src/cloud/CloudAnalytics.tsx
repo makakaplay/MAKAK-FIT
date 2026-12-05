@@ -57,20 +57,26 @@ function Macro({report}:{report:Report}) {
     <div className="cf-stat-grid"><Stat label="Белки" value={num(protein,'г')}/><Stat label="Жиры" value={num(fat,'г')}/><Stat label="Углеводы" value={num(carbs,'г')}/></div>
   </section>;
 }
-export function Overview({report,profile,changed}:{report:Report;profile:CloudProfile;changed:()=>void}) {
+export function Overview({report,profile,changed,periodLabel}:{report:Report;profile:CloudProfile;changed:()=>void;periodLabel:string}) {
   const last=report.latest;
   return <div className="stack cf-report">
     <div className="cf-stat-grid">
       <Stat label="Последний вес" value={num(last.weight?.data.value,'кг')} icon={Scale} detail={report.weight_change===null?undefined:'За период '+(report.weight_change>0?'+':'')+num(report.weight_change,'кг')}/>
-      <Stat label="Калории" value={num(report.totals.kcal,'ккал')} icon={Flame}/>
-      <Stat label="Вода и напитки" value={num(report.totals.water,'мл')} icon={Droplet}/>
+      <Stat label="Калории за период" value={num(report.totals.kcal,'ккал')} icon={Flame}/>
+      <Stat label="Жидкость за период" value={num(report.totals.water,'мл')} icon={Droplet}/>
       <Stat label="Последний сон" value={time(last.sleep?sleepMinutes(last.sleep):null)} icon={Moon} detail={report.averages.sleep===null?undefined:'В среднем '+time(report.averages.sleep)}/>
       <Stat label="Последняя тренировка" value={last.workout?.data.title??'—'} icon={Dumbbell} detail={last.workout?stampLabel(last.workout.recorded_at,profile.timezone):undefined}/>
-      <Stat label="Тренировочная нагрузка" value={num(report.totals.volume,'кг × повт.')} icon={Dumbbell} detail={report.workouts.length?report.totals.sets+' рабочих подходов':undefined}/>
+      <Stat label="Нагрузка за период" value={num(report.totals.volume,'кг × повт.')} icon={Dumbbell} detail={report.workouts.length?report.totals.sets+' рабочих подходов':undefined}/>
       <Stat label="Восстановление" value={num(report.recovery.score,'/ 100')} icon={HeartPulse} detail={report.recovery.score===null?'Мало данных':report.recovery.confidence==='high'?'Больше исходных данных':'Ограниченная оценка'}/>
-      <Stat label="Активность" value={num(report.totals.steps,'шагов')} icon={Activity} detail={report.totals.active_minutes===null?undefined:time(report.totals.active_minutes)+' активности'}/>
+      <Stat label="Шаги за период" value={num(report.totals.steps,'шагов')} icon={Activity} detail={report.totals.active_minutes===null?undefined:time(report.totals.active_minutes)+' активности'}/>
     </div>
-    <div className="cf-two"><Chart title="Динамика веса" points={series(report,'weight')} unit="кг"/><Macro report={report}/></div>
+    <section className="stack" aria-label="Аналитика за период">
+      <div className="row between cf-wrap"><h2>Аналитика за период</h2><small>{periodLabel}</small><a href="#analytics">Вся аналитика</a></div>
+      <div className="cf-two"><Chart title="Калории по дням" points={series(report,'kcal')} unit="ккал" method="sum"/>
+        <Chart title="Тренировочная нагрузка по дням" points={series(report,'volume')} unit="кг × повт." method="sum"/>
+        <Chart title="Динамика веса" points={series(report,'weight')} unit="кг"/><Macro report={report}/>
+      </div>
+    </section>
     <section className="panel stack"><div className="row between"><h2>Последние записи</h2><a href="#history">Вся история</a></div>
       <Records profile={profile} rows={report.recent} changed={changed}/></section>
   </div>;
