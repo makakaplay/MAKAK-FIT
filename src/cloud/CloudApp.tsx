@@ -9,6 +9,7 @@ import { Records, Empty } from './CloudRecords';
 import { General, Health, Overview, Training, type Report } from './CloudAnalytics';
 import { getRange, labels, periods, stampLabel, type Period, type Range } from './presentation';
 import { QuickEntry } from './QuickEntry';
+import { CloudConsent } from './CloudConsent';
 import './cloud.css';
 
 const CloudSettings = lazy(()=>import('./CloudSettings').then(module=>({default:module.CloudSettings})));
@@ -210,7 +211,10 @@ export function CloudApp({applyUpdate}:{applyUpdate:(()=>void)|null}) {
     return ()=>ctrl.abort();
   },[signed,rev,expired]);
   if(!signed)return <Auth signed={()=>{setSigned(true);refresh();}}/>;
-  const profile=profiles.find(row=>row.id===active)??profiles.find(row=>row.own);
+  const mine=profiles.find(row=>row.own);
+  const authorization=new URLSearchParams(location.search).get('authorize');
+  if(authorization&&mine)return <CloudConsent id={authorization} account={mine.name} exit={exit}/>;
+  const profile=profiles.find(row=>row.id===active)??mine;
   const activeTab=page==='history'?'analytics':health.some(([id])=>id===page)?'health':page;
   return <div className="app-shell cf-app">
     <aside className="sidebar cf-sidebar"><a href="#home" aria-label="MAKAK FIT"><Brand/></a>

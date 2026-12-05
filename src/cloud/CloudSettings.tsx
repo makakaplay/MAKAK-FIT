@@ -20,6 +20,7 @@ export function CloudSettings({profile,settings,refresh,exit}:{profile:CloudProf
   const [invitation,setInvitation] = useState('');
   const [code,setCode] = useState('');
   const [tokens,setTokens] = useState<Token[]>([]);
+  const [connections,setConnections] = useState<{id:string}[]>([]);
   const [secret,setSecret] = useState('');
   const [type,setType] = useState<Type|''>('');
   const [keyName,setKeyName] = useState('ChatGPT');
@@ -31,8 +32,8 @@ export function CloudSettings({profile,settings,refresh,exit}:{profile:CloudProf
   useEffect(()=>{
     if (!profile.own) return;
     let live=true;
-    Promise.all([call<Pair|null>('pair/status'),call<Token[]>('tokens')]).then(([data,keys])=>{
-      if(!live)return; setPair(data);setPermissions(data?.permissions??[]);setTokens(keys);
+    Promise.all([call<Pair|null>('pair/status'),call<Token[]>('tokens'),call<{id:string}[]>('oauth/connections')]).then(([data,keys,connections])=>{
+      if(!live)return; setPair(data);setPermissions(data?.permissions??[]);setTokens(keys);setConnections(connections);
     }).catch(problem=>{if(live)setError(errorText(problem));});
     return ()=>{live=false;};
   },[profile.id,profile.own,pairRead]);
@@ -104,7 +105,9 @@ export function CloudSettings({profile,settings,refresh,exit}:{profile:CloudProf
     </section>}
     {profile.own&&<section className="panel stack">
       <h2><KeyRound size={20}/> Подключение ChatGPT</h2>
-      <p className="muted">Ключ действует 30 дней. Права ключа ограничены доступом вашего аккаунта. Скопируйте его при создании.</p>
+      <p className="muted">{connections.length ? 'Подключение ChatGPT активно.' : 'ChatGPT запрашивает доступ при первом вызове плагина.'}</p>
+      {connections.length>0&&<button type="button" className="btn align-start" disabled={busy} onClick={()=>void run(async()=>{await call('oauth/disconnect');setConnections([]);},'Доступ ChatGPT отозван.')}>Отключить ChatGPT</button>}
+      <p className="muted">Ключ для MCP-клиентов действует 30 дней. Права ключа ограничены доступом вашего аккаунта. Скопируйте его при создании.</p>
       <form className="cf-controls" onSubmit={event=>{event.preventDefault();void run(async()=>{setSecret((await call<{token:string}>('tokens/create',{label:keyName,can_write:write})).token);setPairRead(value=>value+1);},'Ключ создан.');}}>
         <label className="field">Название ключа<input required maxLength={60} value={keyName} onChange={event=>setKeyName(event.target.value)}/></label>
         <label className="field cf-check"><input type="checkbox" checked={write} onChange={event=>setWrite(event.target.checked)}/> Разрешить запись</label>
