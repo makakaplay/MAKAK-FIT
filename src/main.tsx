@@ -40,10 +40,18 @@ function navigation(next: string) { location.hash = next; }
 
 function useRefresh() {
   const [pending, setPending] = useState<ServiceWorker | null>(null);
+  const [activeUpdate, setActiveUpdate] = useState(false);
   useEffect(() => {
     if (!import.meta.env.PROD || Capacitor.isNativePlatform() || !('serviceWorker' in navigator)) return;
     let active = true;
-    void navigator.serviceWorker.register(import.meta.env.BASE_URL + 'sw.js').then(registration => {
+    let controller = navigator.serviceWorker.controller;
+    const onControllerChange = () => {
+      const next = navigator.serviceWorker.controller;
+      if (controller && next && next !== controller) { setPending(null); setActiveUpdate(true); }
+      controller = next;
+    };
+    navigator.serviceWorker.addEventListener('controllerchange', onControllerChange);
+    void navigator.serviceWorker.register(import.meta.env.BASE_URL + 'sw.js', { updateViaCache: 'none' }).then(registration => {
       if (!active) return;
       if (registration.waiting && navigator.serviceWorker.controller) setPending(registration.waiting);
       registration.addEventListener('updatefound', () => {
@@ -53,8 +61,9 @@ function useRefresh() {
         });
       });
     }).catch(() => undefined);
-    return () => { active = false; };
+    return () => { active = false; navigator.serviceWorker.removeEventListener('controllerchange', onControllerChange); };
   }, []);
+  if (activeUpdate) return () => location.reload();
   return pending ? () => {
     navigator.serviceWorker.addEventListener('controllerchange', () => location.reload(), { once: true });
     pending.postMessage('activate-update');

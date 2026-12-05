@@ -20,7 +20,7 @@ export function heading(row: Input) {
     case 'recovery': return row.data.readiness!==undefined?'Готовность '+num(row.data.readiness,'/ 10'):'Самочувствие';
   }
 }
-export const periods = [['today','Сегодня'],['week','Неделя'],['month','Месяц'],['quarter','3 месяца'],['half','Полгода'],['year','Год'],['all','Весь период'],['custom','Свои даты']] as const;
+export const periods = [['today','Сегодня'],['yesterday','Вчера'],['week','Неделя'],['month','Месяц'],['quarter','3 месяца'],['half','Полгода'],['year','Год'],['all','Весь период'],['custom','Свои даты']] as const;
 export type Period = typeof periods[number][0];
 export type Range = {from?:string;to?:string};
 const monthShift = (day: string, delta: number) => {
@@ -30,10 +30,11 @@ const monthShift = (day: string, delta: number) => {
   date.setUTCDate(Math.min(monthEnd,dayOfMonth));
   return date.toISOString().slice(0,10);
 };
-export function getRange(period: Period, custom: Range, zone: string): Range {
-  const day = dayIn(new Date(),zone);
+export function getRange(period: Period, custom: Range, zone: string, now = new Date()): Range {
+  const day = dayIn(now,zone);
   switch (period) {
     case 'today': return {from:day,to:day};
+    case 'yesterday': { const previous=shiftDay(day,-1); return {from:previous,to:previous}; }
     case 'week': return {from:shiftDay(day,-6),to:day};
     case 'month': return {from:monthShift(day,-1),to:day};
     case 'quarter': return {from:monthShift(day,-3),to:day};

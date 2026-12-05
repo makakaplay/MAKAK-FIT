@@ -67,7 +67,7 @@ function Navigation({items= tabs,active,label,className}:{items?:typeof tabs;act
 }
 function FitContent({page,profile,rev,refresh,exit,signedOut}:{page:Page;profile:CloudProfile;rev:number;refresh:()=>void;exit:()=>void;signedOut:()=>void}) {
   const settings=useSettings();
-  const [period,setPeriod]=useState<Period>('today');
+  const [period,setPeriod]=useState<Period>(page==='history'?'week':'today');
   const [custom,setCustom]=useState<Range>({});
   const [compare,setCompare]=useState(false);
   const [compareRange,setCompareRange]=useState<Range>({});
@@ -215,11 +215,11 @@ export function CloudApp({applyUpdate}:{applyUpdate:(()=>void)|null}) {
   const authorization=new URLSearchParams(location.search).get('authorize');
   if(authorization&&mine)return <CloudConsent id={authorization} account={mine.name} exit={exit}/>;
   const profile=profiles.find(row=>row.id===active)??mine;
-  const activeTab=page==='history'?'analytics':health.some(([id])=>id===page)?'health':page;
+  const activeTab=health.some(([id])=>id===page)?'health':page;
   return <div className="app-shell cf-app">
     <aside className="sidebar cf-sidebar"><a href="#home" aria-label="MAKAK FIT"><Brand/></a>
       <Navigation active={activeTab} className="side-nav" label="Разделы"/>
-      <a className="nav-link" href="#history" aria-current={page==='history'?'page':undefined}><History size={19}/> История записей</a>
+      <a className={'nav-link'+(page==='history'?' current':'')} href="#history" aria-current={page==='history'?'page':undefined}><History size={19}/> История записей</a>
       <div className="side-footer"><span className="signal"/> MAKAK FIT {APP_VERSION}</div>
     </aside>
     <div className="workspace">
@@ -236,7 +236,7 @@ export function CloudApp({applyUpdate}:{applyUpdate:(()=>void)|null}) {
         {error&&<><span>{error}</span><button className="btn" onClick={refresh}>Повторить</button></>}
         {applyUpdate&&<button className="btn" onClick={()=>{if(!document.querySelector('.cf-editor')||window.confirm('Перезагрузить приложение? Несохранённые поля будут закрыты.'))applyUpdate();}}>Обновить приложение</button>}
       </div>}
-      {profile?<RouteBoundary resetKey={profile.id+page} home={()=>{location.hash='home';}}><FitContent page={page} profile={profile} key={profile.id} rev={rev} refresh={refresh} exit={exit} signedOut={expired}/></RouteBoundary>
+      {profile?<RouteBoundary resetKey={profile.id+page} home={()=>{location.hash='home';}}><FitContent page={page} profile={profile} key={profile.id+':'+(page==='history'?'history':'overview')} rev={rev} refresh={refresh} exit={exit} signedOut={expired}/></RouteBoundary>
       :<div className="app-content">{error?<><Empty>Профили недоступны.</Empty><button className="btn" onClick={exit}>Выйти</button></>:<p role="status">Загрузка профилей…</p>}</div>}
     </div>
     <Navigation active={activeTab} className="bottom-nav cf-bottom" label="Быстрая навигация"/>

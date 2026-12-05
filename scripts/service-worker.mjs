@@ -17,21 +17,57 @@ const version = 'makak-fit-' + hash.digest('hex').slice(0, 20);
 const script = `
 const assets = ${JSON.stringify(shell)};
 const version = ${JSON.stringify(version)};
-const index = new URL('./index.html', self.registration.scope).href;
-self.addEventListener('install', event => event.waitUntil(caches.open(version).then(cache => cache.addAll(assets))));
+const classic = ${JSON.stringify(classic)};
+const scope = self.registration.scope;
+const index = new URL('./index.html', scope).href;
+
+self.addEventListener('install', event => event.waitUntil((async () => {
+  const cache = await caches.open(version);
+  await cache.addAll(assets.map(asset => new Request(new URL(asset, scope), { cache: 'reload' })));
+  // A stale local onboarding shell must not hold an online cloud deployment back.
+  // Activating does not reload pages that may have unsaved edits.
+  if (!classic) await self.skipWaiting();
+})()));
+
 self.addEventListener('message', event => {
   if (event.data === 'activate-update') event.waitUntil(self.skipWaiting());
 });
-self.addEventListener('activate', event => event.waitUntil(
-  caches.keys().then(keys => Promise.all(keys.filter(key => key.startsWith('makak-fit-') && key !== version).map(key => caches.delete(key))))
-    .then(() => self.clients.claim())
-));
+
+self.addEventListener('activate', event => event.waitUntil((async () => {
+  const older = (await caches.keys()).filter(key => key.startsWith('makak-fit-') && key !== version);
+  // Keep the immediate predecessor so an already open tab can still load its chunks.
+  await Promise.all((classic ? older : older.slice(0, -1)).map(key => caches.delete(key)));
+  await self.clients.claim();
+})()));
+
 self.addEventListener('fetch', event => {
-  if (event.request.method !== 'GET' || !event.request.url.startsWith(self.registration.scope)) return;
-  event.respondWith(caches.open(version).then(async cache => {
-    if (event.request.mode === 'navigate') return await cache.match(index, { ignoreVary: true }) || fetch(event.request);
-    return await cache.match(event.request, { ignoreVary: true }) || fetch(event.request);
-  }));
+  const { request } = event;
+  if (request.method !== 'GET' || !request.url.startsWith(scope)) return;
+  event.respondWith((async () => {
+    const cache = await caches.open(version);
+    if (request.mode === 'navigate') {
+      if (classic) return await cache.match(index) || fetch(request);
+      try {
+        // Always obtain the current cloud HTML; hashed static assets stay cache-first.
+        const live = await fetch(request, { cache: 'no-cache' });
+        if (live.status < 500) return live;
+        return await cache.match(index) || live;
+      } catch (error) {
+        const offline = await cache.match(index);
+        if (offline) return offline;
+        throw error;
+      }
+    }
+    const current = await cache.match(request, { ignoreVary: true });
+    if (current) return current;
+    // Only consult the predecessor for immutable build assets, not HTML or data.
+    if (!classic && request.url.startsWith(new URL('./assets/', scope).href)) {
+      const older = (await caches.keys()).filter(key => key.startsWith('makak-fit-') && key !== version).at(-1);
+      const oldAsset = older && await (await caches.open(older)).match(request, { ignoreVary: true });
+      if (oldAsset) return oldAsset;
+    }
+    return fetch(request);
+  })());
 });
 `;
 await writeFile(directory + '/sw.js', script);
