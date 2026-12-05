@@ -51,7 +51,7 @@ async function rpc<T>(name: string, params: object, userToken?: string): Promise
 }
 const oauthDB = <T>(action: string,args: object = {}) => rpc<T>('health_oauth',{action,args});
 const oauth = oauthServer(publicBase,oauthDB);
-type Actor = { actor: string; can_write: boolean; session?: string; oauth?: string };
+type Actor = { actor: string; can_write: boolean; can_edit?: boolean; session?: string; oauth?: string };
 async function authorize(request: Request): Promise<Actor> {
   const token = request.headers.get('Authorization')?.match(/^Bearer ([A-Za-z0-9._-]{20,8192})$/i)?.[1];
   if (!token) throw authRequired();
@@ -79,7 +79,7 @@ const dispatch = <T>(actor: Actor, operation: string, args: object = {}) => acto
   ? rpc<T>('health_oauth_records',{token_digest:actor.oauth,operation,args})
   : rpc<T>('health_dispatch',{actor_id:actor.actor,operation,args});
 const consentRoutes = new Set([
-  'profiles/list','profiles/get','daily','history','analytics','records/get','records/batch',
+  'profiles/list','profiles/get','daily','history','analytics','records/get','records/batch','records/update','records/delete',
 ]);
 const oauthRoute = (route:string) => consentRoutes.has(route)||route.startsWith('log/');
 const profile = async (actor: Actor, id: string) => {
@@ -119,6 +119,9 @@ async function operate(actor: Actor, route: string, body: unknown): Promise<unkn
   if (appOnly.has(route) && route.startsWith('oauth/')) return oauth.consent(actor.actor,route,body);
   if (actor.oauth && (!tool || !oauthRoute(route) || (body && typeof body === 'object' && 'profile_id' in body && body.profile_id !== actor.actor))) throw denied();
   if (tool && !tool.read && !actor.can_write) throw denied();
+  if (actor.oauth && !actor.can_edit && (route==='records/update'||route==='records/delete')) {
+    throw new HttpError(403,'EDIT_CONSENT_REQUIRED','Переподключите MAKAK FIT и разрешите редактирование записей.');
+  }
   if (tool) body = tool.schema.parse(body);
   if (route.startsWith('log/')) {
     const record = parsedRecord(validateLog(route.slice(4) as Input['type'], body as object));

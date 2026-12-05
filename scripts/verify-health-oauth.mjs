@@ -40,7 +40,8 @@ assert.equal(config.issuer,issuer);
 assert.ok(config.code_challenge_methods_supported.includes('S256'));
 const catalog=await (await post('mcp',{jsonrpc:'2.0',id:1,method:'tools/list'})).json();
 assert.ok(catalog.result.tools.some(tool=>tool.name==='log_water'&&tool._meta.securitySchemes[0].scopes.includes('health.write')));
-assert.equal(catalog.result.tools.some(tool=>['delete_record','update_record','export_data'].includes(tool.name)),false);
+assert.ok(['delete_record','update_record'].every(name=>catalog.result.tools.some(tool=>tool.name===name)));
+assert.equal(catalog.result.tools.some(tool=>tool.name==='export_data'),false);
 console.log('PASS OAuth discovery, scope metadata and authentication challenge');
 
 async function authorization(scope,approval) {
@@ -82,7 +83,7 @@ if(partner) {
   assert.equal(crossProfile.result.structuredContent.error.code,'FORBIDDEN');
 }
 const deleteDenied=await (await invoke('delete_record',{},write.access_token)).json();
-assert.equal(deleteDenied.result.structuredContent.error.code,'FORBIDDEN');
+assert.equal(deleteDenied.result.structuredContent.error.code,'EDIT_CONSENT_REQUIRED');
 await post('profiles/list',{},write.access_token,403);
 const saved=await (await invoke('log_water',item,write.access_token)).json();
 assert.equal(saved.result.structuredContent.data.data.ml,325);

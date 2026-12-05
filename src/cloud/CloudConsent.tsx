@@ -4,6 +4,7 @@ import { call, errorText } from './client';
 
 export function CloudConsent({id,account,exit}:{id:string;account:string;exit:()=>void}) {
   const [rights,setRights]=useState<{can_write:boolean}|null>();
+  const [allowEdits,setAllowEdits]=useState(false);
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState('');
   useEffect(()=>{
@@ -16,7 +17,7 @@ export function CloudConsent({id,account,exit}:{id:string;account:string;exit:()
   async function answer(approve:boolean) {
     setBusy(true);setError('');
     try {
-      const result=await call<{redirect_to:string}|null>('oauth/decision',{request_id:id,approve});
+      const result=await call<{redirect_to:string}|null>('oauth/decision',{request_id:id,approve,allow_edits:approve&&allowEdits});
       if(!result) {setRights(null);return;}
       const callback=new URL(result.redirect_to);
       const allowedPaths=new Set(['/connector_platform_oauth_redirect','/connector/oauth/ATVI7KWovzws']);
@@ -34,7 +35,9 @@ export function CloudConsent({id,account,exit}:{id:string;account:string;exit:()
       {rights===undefined&&!error&&<p role="status">Проверяем запрос подключения…</p>}
       {rights===null&&<p>Запрос истёк или уже использован. Запустите подключение в ChatGPT заново.</p>}
       {rights&&<>
-        <p>ChatGPT запрашивает доступ к записям профиля <strong>{account}</strong>{rights.can_write?' для чтения и записи.':' для чтения.'}</p>
+        <p>ChatGPT запрашивает доступ к записям профиля <strong>{account}</strong>{rights.can_write?' для чтения и добавления записей.':' для чтения.'}</p>
+        {rights.can_write&&<label className="field cf-check"><input type="checkbox" checked={allowEdits} disabled={busy}
+          onChange={event=>setAllowEdits(event.target.checked)}/> Разрешить редактирование и перенос записей в корзину после подтверждения</label>}
         <p>Отключить ChatGPT можно в настройках MAKAK FIT.</p>
         <button className="btn primary" disabled={busy} onClick={()=>void answer(true)}>Разрешить доступ</button>
         <button className="btn" disabled={busy} onClick={()=>void answer(false)}>Отклонить</button>

@@ -50,7 +50,7 @@ export function oauthServer(publicBase: string, database: DB) {
       const args=idSchema.parse(body);
       return database<Grant|null>('details',args);
     }
-    const args=idSchema.extend({approve:z.boolean()}).parse(body);
+    const args=idSchema.extend({approve:z.boolean(),allow_edits:z.boolean().optional()}).parse(body);
     const code=secret('mfac');
     const req=await database<{state:string;redirect_uri:string}|null>(args.approve?'approve':'deny',
       {...args,actor,code_digest:await digest(code)});
