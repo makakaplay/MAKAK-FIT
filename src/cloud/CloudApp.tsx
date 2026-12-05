@@ -8,6 +8,7 @@ import { ApiError, call, errorText, isSignedIn, recoverEmailSession, signIn, sig
 import { Records, Empty } from './CloudRecords';
 import { General, Health, Overview, Training, type Report } from './CloudAnalytics';
 import { getRange, labels, periods, stampLabel, type Period, type Range } from './presentation';
+import { QuickEntry } from './QuickEntry';
 import './cloud.css';
 
 const CloudSettings = lazy(()=>import('./CloudSettings').then(module=>({default:module.CloudSettings})));
@@ -141,6 +142,7 @@ function FitContent({page,profile,rev,refresh,exit,signedOut}:{page:Page;profile
         <button className="btn cf-sync-btn" aria-label="Обновить записи" disabled={busy} onClick={refresh}><RefreshCw size={17}/></button>
       </div>}
     </header>
+    {(page==='home'||page==='history'&&!deleted)&&<QuickEntry key={profile.id} profile={profile} refresh={refresh}/>}
     {page==='profile'?<Suspense fallback={<div className="panel" role="status">Загрузка настроек…</div>}><CloudSettings key={profile.id} profile={profile} settings={settings} refresh={refresh} exit={exit}/></Suspense>:<>
       {isHealth&&<nav aria-label="Разделы здоровья" className="cf-sections">{health.map(([id,label])=><a key={id} href={'#'+id} aria-current={section===id?'page':undefined}>{label}</a>)}</nav>}
       <div className="panel cf-period">

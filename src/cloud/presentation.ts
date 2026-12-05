@@ -1,5 +1,5 @@
 import { dayIn, shiftDay } from '../../supabase/functions/health/analytics';
-import type { Input, Saved } from '../../supabase/functions/health/schema';
+import type { Input } from '../../supabase/functions/health/schema';
 export const labels: Record<Input['type'],string> = {body_weight:'Вес',measurement:'Параметры тела',meal:'Питание',water:'Вода',sleep:'Сон',workout:'Тренировка',recovery:'Восстановление',activity:'Активность'};
 export const measures: Record<string,string> = {height:'Рост',chest:'Грудь',waist:'Талия',hips:'Бёдра',upper_arm:'Плечо',forearm:'Предплечье',thigh:'Бедро',calf:'Икра',neck:'Шея'};
 export const measureName = (name: string) => measures[name] ?? name.replace(/^custom:/,'');
@@ -8,7 +8,7 @@ export const time = (minutes: number | null | undefined) => minutes == null ? '�
 export const stampLabel = (stamp: string,zone: string) => new Intl.DateTimeFormat('ru',{timeZone:zone,dateStyle:'short',timeStyle:'short'}).format(new Date(stamp));
 export const sources = { chatgpt:'ChatGPT', manual:'Веб-приложение', device:'Устройство', import:'Импорт' };
 export const confidenceLabels = {user_reported:'Сообщено', measured:'Измерено', estimated:'Оценка'};
-export function heading(row: Saved) {
+export function heading(row: Input) {
   switch (row.type) {
     case 'body_weight': return num(row.data.value,'кг');
     case 'measurement': return measureName(row.data.metric) + ' · ' + num(row.data.value,row.data.unit==='cm'?'см':'');
