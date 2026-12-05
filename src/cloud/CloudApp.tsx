@@ -170,7 +170,7 @@ function FitContent({page,profile,rev,refresh,exit,signedOut}:{page:Page;profile
         page==='workouts'?<Training report={visibleReport}/>:
         page==='analytics'?<General report={visibleReport} comparison={compare?comparison:null}/>:
         isHealth?<Health report={visibleReport} section={section}/>:null)}
-      {visibleHistory&&<section className="panel stack"><h2>{page==='history'&&deleted?'Корзина':'Записи'}</h2><Records key={page+':'+deleted} profile={profile} rows={visibleHistory.rows} changed={refresh} onMore={visibleHistory.next&&!busy?()=>void more():undefined} editable={page==='history'}/></section>}
+      {visibleHistory&&<section className="panel stack"><h2>{page==='history'&&deleted?'Корзина':'Записи'}</h2><Records key={page+':'+deleted} profile={profile} rows={visibleHistory.rows} changed={refresh} onMore={visibleHistory.next&&!busy?()=>void more():undefined} editable/></section>}
     </>}
   </main>;
 }

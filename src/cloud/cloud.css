@@ -89,3 +89,6 @@
 }
 @media (max-width:380px) { .cf-stat-grid { grid-template-columns:repeat(2,minmax(0,1fr)); } .cf-record summary { flex-wrap:wrap; } }
 @media (prefers-reduced-motion:reduce) { .cf-bar > span { transition:none; } }
+
+.cf-editor fieldset { min-width: 0; border: 1px solid var(--border, #333449); border-radius: .75rem; padding: .8rem; }
+.cf-editor legend { padding-inline: .35rem; }

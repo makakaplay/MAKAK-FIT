@@ -1,4 +1,4 @@
-# MAKAK FIT 4.1.4 · Профили, аналитика и подключение
+# MAKAK FIT 4.1.5 · Профили, аналитика и подключение
 
 - [Сайт MAKAK FIT](https://makakaplay.github.io/MAKAK-FIT/)
 - [OpenAPI 3.1](https://bahrnsuakvfcqfeyvyxp.supabase.co/functions/v1/health/openapi.json)

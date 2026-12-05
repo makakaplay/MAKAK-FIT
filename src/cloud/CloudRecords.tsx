@@ -3,6 +3,7 @@ import { Pencil, Plus, RotateCcw, Trash2 } from 'lucide-react';
 import { call, errorText, type CloudProfile } from './client';
 import { confidenceLabels, heading, labels, num, sources, stampLabel, time } from './presentation';
 import type { Input, Saved } from '../../supabase/functions/health/schema';
+import { editedDate, editData, RecordFields } from './RecordFields';
 import { localDateTime } from '../journals/model';
 
 export const emptyText = 'За этот период записей пока нет.';
@@ -33,9 +34,9 @@ function Editor({profile,record,close,changed}:{profile:CloudProfile;record:Save
     setBusy(true);setError('');
     try {
       const body = {profile_id:profile.id,type,source:record?.source??'manual',confidence:form.get('confidence'),
-        recorded_at: type==='sleep'&&!record ? new Date(String(form.get('end'))).toISOString()
-          : new Date(String(form.get('when'))).toISOString(),
-        data:record ? JSON.parse(String(form.get('json'))) : editorPayload(form,type)};
+        recorded_at: type==='sleep' ? editedDate(String(form.get('end')),record?.type==='sleep'?record.data.end:undefined)
+          : editedDate(String(form.get('when')),record?.recorded_at),
+        data:record ? editData(form,record) : editorPayload(form,type)};
       const signature = JSON.stringify(body);
       const key = signature===operation?.signature ? operation.key : crypto.randomUUID();
       setOperation({key,signature});
@@ -50,8 +51,8 @@ function Editor({profile,record,close,changed}:{profile:CloudProfile;record:Save
   return <form className="panel stack cf-editor" onSubmit={save}>
     <h3>{record?'Исправить запись':'Добавить запись вручную'}</h3>
     {!record&&<label className="field">Категория<select value={type} onChange={event=>setType(event.target.value as Input['type'])}>{available.map(item=><option key={item} value={item}>{labels[item]}</option>)}</select></label>}
-    {(record||type!=='sleep')&&<label className="field">Время записи на этом устройстве<input required type="datetime-local" name="when" defaultValue={localDateTime(record?new Date(record.recorded_at):new Date())}/></label>}
-    {record?<label className="field">Значения записи<textarea required className="cf-json" name="json" rows={10} defaultValue={JSON.stringify(record.data,null,2)}/></label>:
+    {(type!=='sleep')&&<label className="field">Время записи на этом устройстве<input required type="datetime-local" name="when" defaultValue={localDateTime(record?new Date(record.recorded_at):new Date())}/></label>}
+    {record?<RecordFields row={record}/>:
       type==='body_weight'?<label className="field">Вес, кг<input required name="value" type="number" step="any" min="0.01" max="750"/></label>:
       type==='water'?<><label className="field">Объём, мл<input required name="ml" type="number" min="1" max="10000"/></label><label className="field">Напиток<input name="drink" maxLength={200}/></label></>:
       type==='meal'?<div className="cf-controls">
@@ -115,7 +116,7 @@ export function Records({profile,rows,changed,onMore,editable=false}:{profile:Cl
   }
   return <div className="stack cf-records">
     {editable&&profile.write.length>0&&editing===false&&<button className="btn align-start" onClick={()=>setEditing(null)}><Plus size={16}/>Ручной ввод</button>}
-    {editing!==false&&<Editor key={editing?.id??'new'} profile={profile} record={editing} close={()=>setEditing(false)} changed={changed}/>}
+    {editing===null&&<Editor profile={profile} record={null} close={()=>setEditing(false)} changed={changed}/>}
     {error&&<p role="alert" className="cf-alert">{error}</p>}
     {confirmation&&<div className="panel stack"><p>{confirmation.row.deleted_at?'Восстановить':'Удалить'} запись «{heading(confirmation.row)}» от {stampLabel(confirmation.row.recorded_at,profile.timezone)}?</p>
       <div className="row cf-wrap"><button className="btn primary" disabled={busy} onClick={()=>void remove()}>Подтвердить</button><button className="btn" disabled={busy} onClick={()=>setConfirmation(null)}>Отмена</button></div></div>}
@@ -123,8 +124,9 @@ export function Records({profile,rows,changed,onMore,editable=false}:{profile:Cl
     {rows.map(row=><details className="cf-record" key={row.id}><summary><span><small>{labels[row.type]}</small><strong>{heading(row)}</strong></span>
       <span className="cf-record-meta">{stampLabel(row.recorded_at,profile.timezone)} <small>{sources[row.source]} · {confidenceLabels[row.confidence]}</small></span></summary>
       <RecordDetails row={row} zone={profile.timezone}/>
+      {editing&&editing.id===row.id&&<Editor key={editing.id} profile={profile} record={editing} close={()=>setEditing(false)} changed={changed}/>}
       {editable&&<div className="row cf-wrap cf-record-actions">
-        {!row.deleted_at&&profile.write.includes(row.type)&&<button className="btn" onClick={()=>{setEditing(row);document.getElementById('fit-panel')?.scrollIntoView();}}><Pencil size={14}/>Исправить</button>}
+        {editing===false&&!row.deleted_at&&profile.write.includes(row.type)&&<button className="btn" onClick={()=>setEditing(row)}><Pencil size={14}/>Редактировать</button>}
         {profile.own&&<button className="btn" onClick={()=>setConfirmation({row,key:crypto.randomUUID()})}>{row.deleted_at?<RotateCcw size={14}/>:<Trash2 size={14}/>} {row.deleted_at?'Восстановить':'В корзину'}</button>}
         {profile.own&&<button className="btn" onClick={()=>{void call<{revision:number;operation:string;changed_at:string}[]>('records/events',{profile_id:profile.id,record_id:row.id}).then(events=>setAudit({id:row.id,events})).catch(problem=>setError(errorText(problem)));}}>Изменения</button>}
       </div>}
