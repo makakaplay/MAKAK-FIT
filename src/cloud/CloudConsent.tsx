@@ -19,7 +19,9 @@ export function CloudConsent({id,account,exit}:{id:string;account:string;exit:()
       const result=await call<{redirect_to:string}|null>('oauth/decision',{request_id:id,approve});
       if(!result) {setRights(null);return;}
       const callback=new URL(result.redirect_to);
-      if(callback.origin!=='https://chatgpt.com'||callback.pathname!=='/connector_platform_oauth_redirect') throw Error('Invalid callback');
+      const allowedPaths=new Set(['/connector_platform_oauth_redirect','/connector/oauth/ATVI7KWovzws']);
+      if(callback.origin!=='https://chatgpt.com'||!allowedPaths.has(callback.pathname)||callback.username||callback.password)
+        throw Error('Invalid callback');
       location.assign(callback.href);
     } catch(problem) {setError(errorText(problem));}
     finally {setBusy(false);}

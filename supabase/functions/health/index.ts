@@ -289,9 +289,9 @@ Deno.serve(async request => {
   const origin = request.headers.get('Origin');
   if (origin && allowedOrigins.has(origin)) {
     headers.set('Access-Control-Allow-Origin',origin);
-    headers.set('Access-Control-Allow-Methods','GET, POST, OPTIONS');
+    headers.set('Access-Control-Allow-Methods','GET, HEAD, POST, OPTIONS');
     headers.set('Access-Control-Allow-Headers','Authorization, Content-Type, MCP-Protocol-Version');
-    headers.set('Access-Control-Expose-Headers','Retry-After, Content-Disposition');
+    headers.set('Access-Control-Expose-Headers','Retry-After, Content-Disposition, WWW-Authenticate');
   } else if (origin) return new Response(null,{status:403,headers});
   if (request.method === 'OPTIONS') return new Response(null,{status:204,headers});
   const route = new URL(request.url).pathname.replace(/^.*?\/health(?:\/|$)/,'').replace(/\/$/,'');
@@ -306,6 +306,15 @@ Deno.serve(async request => {
     }
     if (request.method === 'GET' && route === 'status') return json({ status:'ok', api_version:'1.0.0' },headers);
     if (request.method === 'GET' && (route === 'openapi.json' || route === 'actions.json')) return json(openapi(publicBase,route === 'actions.json'),headers);
+    if (route==='mcp'&&(request.method==='GET'||request.method==='HEAD')) {
+      // OAuth discovery clients can probe the protected endpoint before sending
+      // an MCP message. The endpoint does not expose a server-initiated stream.
+      if (!request.headers.get('Authorization')) {
+        headers.set('WWW-Authenticate',oauth.challenge);
+        return new Response(null,{status:401,headers});
+      }
+      await authorize(request);
+    }
     if (request.method !== 'POST') {
       headers.set('Allow','POST, OPTIONS');
       return json({error:{code:'METHOD_NOT_ALLOWED',message:'Use POST.'}},headers,405);

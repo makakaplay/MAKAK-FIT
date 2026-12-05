@@ -1,7 +1,11 @@
 import { z } from 'zod';
 
-const clientId = 'https://chatgpt.com/oauth/client.json';
-const redirect = 'https://chatgpt.com/connector_platform_oauth_redirect';
+// ChatGPT Work's web configuration additionally supports a user-defined
+// public client. Each client is bound to an exact registered callback.
+const callbacks = new Map([
+  ['https://chatgpt.com/oauth/client.json','https://chatgpt.com/connector_platform_oauth_redirect'],
+  ['makak-fit-chatgpt-work','https://chatgpt.com/connector/oauth/ATVI7KWovzws'],
+]);
 const readScope = 'health.read';
 const writeScope = 'health.write';
 const scopes = [readScope, writeScope];
@@ -34,7 +38,7 @@ export function oauthServer(publicBase: string, database: DB) {
   const resource = publicBase + '/mcp';
   const resourceMetadata = publicBase + '/.well-known/oauth-protected-resource/mcp';
 
-  function bounce(state: string, query: Record<string,string>) {
+  function bounce(redirect: string, state: string, query: Record<string,string>) {
     const target = new URL(redirect);
     target.search = new URLSearchParams({state,iss:issuer,...query}).toString();
     return target.href;
@@ -50,13 +54,12 @@ export function oauthServer(publicBase: string, database: DB) {
     const code=secret('mfac');
     const req=await database<{state:string;redirect_uri:string}|null>(args.approve?'approve':'deny',
       {...args,actor,code_digest:await digest(code)});
-    return req && { redirect_to:bounce(req.state,args.approve?{code}:{error:'access_denied'}) };
+    return req && Array.from(callbacks.values()).includes(req.redirect_uri) ? { redirect_to:bounce(req.redirect_uri,req.state,args.approve?{code}:{error:'access_denied'}) } : null;
   }
   function answer(body: unknown,status=200) {
     return Response.json(body,{status,headers:{'Cache-Control':'no-store','Pragma':'no-cache','X-Content-Type-Options':'nosniff'}});
   }
   const error = (code: string) => answer({error:code},400);
-  const knownClient = (value: string|null) => value===clientId;
   async function publicRequest(request: Request,route: string): Promise<Response|null> {
     const path = new URL(request.url);
     if(request.method==='GET'&&(route==='.well-known/oauth-protected-resource/mcp'||route==='.well-known/oauth-protected-resource')) {
@@ -72,13 +75,15 @@ export function oauthServer(publicBase: string, database: DB) {
     if(request.method==='GET'&&route==='oauth/authorize') {
       const params=path.searchParams;
       const state=params.get('state')??'';
-      if(!knownClient(params.get('client_id'))||params.get('redirect_uri')!==redirect||!state||state.length>2048) return error('invalid_request');
+      const clientId=params.get('client_id')??'';
+      const redirect=callbacks.get(clientId);
+      if(!redirect||params.get('redirect_uri')!==redirect||!state||state.length>2048) return error('invalid_request');
       const challenge=params.get('code_challenge')??'';
       const requested=(params.get('scope') || readScope).split(/\s+/);
       const invalid = params.get('response_type')!=='code' || params.get('code_challenge_method')!=='S256'
         || !/^[A-Za-z0-9_-]{43}$/.test(challenge) || params.getAll('resource').some(value=>value!==resource);
       const failure = invalid?'invalid_request':requested.some(value=>!scopes.includes(value))?'invalid_scope':null;
-      if(failure) return Response.redirect(bounce(state,{error:failure}),303);
+      if(failure) return Response.redirect(bounce(redirect,state,{error:failure}),303);
       const created=await database<{id:string}>('begin',{client_id:clientId,redirect_uri:redirect,state,challenge,can_write:requested.includes(writeScope)});
       const target=new URL(portal);
       target.searchParams.set('authorize',created.id);
@@ -101,7 +106,9 @@ export function oauthServer(publicBase: string, database: DB) {
       form+=decoder.decode();
     } finally { reader.releaseLock(); }
     const fields=new URLSearchParams(form);
-    if(!knownClient(fields.get('client_id'))||request.headers.has('Authorization')||fields.has('client_secret')||fields.has('client_assertion')) return error('invalid_client');
+    const clientId=fields.get('client_id')??'';
+    const redirect=callbacks.get(clientId);
+    if(!redirect||request.headers.has('Authorization')||fields.has('client_secret')||fields.has('client_assertion')) return error('invalid_client');
     if(fields.getAll('resource').some(value=>value!==resource)) return error('invalid_target');
     if(route==='oauth/revoke') {
       const token=fields.get('token')??'';
