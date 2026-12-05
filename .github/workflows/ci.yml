@@ -33,6 +33,7 @@ jobs:
       - run: npm run build
       - run: npx playwright install --with-deps chromium
       - run: npm run test:e2e
+      - run: npm run test:e2e:cloud
       - name: Runtime dependency audit (report only)
         if: always()
         run: |
@@ -44,6 +45,7 @@ jobs:
           path: |
             runtime-audit.json
             test-results/
+            test-results-cloud/
           if-no-files-found: warn
       - uses: actions/upload-artifact@v4
         with:

@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Check, Copy, Download, KeyRound, Link2, Upload } from 'lucide-react';
-import { ThemeOptions, updateSettings, type Settings } from '../profile';
+import { type Settings } from '../profile';
+import { customPalette } from '../design';
 import { apiUrl, call, download, errorText, type CloudProfile } from './client';
 import { browserRecords, fromFile, upload } from './import';
 import { labels } from './presentation';
@@ -11,7 +12,12 @@ type Grant = {type:Type;read:boolean;write:boolean};
 type Pair = {pair_id:string;recipient:string|null;partner_name:string;issuer:boolean;confirmed:boolean;permissions:Grant[]};
 type Token = {id:string;label:string;can_write:boolean;expires_at:string};
 
-export function CloudSettings({profile,settings,refresh,exit}:{profile:CloudProfile;settings:Settings;refresh:()=>void;exit:()=>void}) {
+const themes = [
+  ['Neon','MAKAK Violet','#8B5CF6'],['Ocean','Cyan','#2DD4BF'],['Rose','Rose','#F472B6'],
+  ['AMOLED','AMOLED','#A78BFA'],['Arctic','Light','#204ACA'],['Forest','Emerald','#69E49B'],['Custom','Custom','#C4B5FD'],
+] as const;
+
+export function CloudSettings({profile,settings,changeTheme,refresh,exit}:{profile:CloudProfile;settings:Settings;changeTheme:(patch:Partial<Settings>)=>void;refresh:()=>void;exit:()=>void}) {
   const [message,setMessage] = useState('');
   const [error,setError] = useState('');
   const [busy,setBusy] = useState(false);
@@ -29,6 +35,8 @@ export function CloudSettings({profile,settings,refresh,exit}:{profile:CloudProf
   const [pending,setPending] = useState<{records:Input[];skipped:number;label:string}|null>(null);
   const [progress,setProgress] = useState('');
   const [pairRead,setPairRead] = useState(0);
+  const goalKey='makak-goal:'+profile.id;
+  const [goal,setGoal]=useState(()=>{try{return localStorage.getItem(goalKey)??'';}catch{return '';}});
   useEffect(()=>{
     if (!profile.own) return;
     let live=true;
@@ -99,6 +107,7 @@ export function CloudSettings({profile,settings,refresh,exit}:{profile:CloudProf
             return <tr key={type}><th scope="row">{labels[type]}</th><td><input type="checkbox" aria-label={labels[type]+', чтение'} checked={!!grant?.read} onChange={event=>permission(type,'read',event.target.checked)}/></td><td><input type="checkbox" aria-label={labels[type]+', редактирование'} checked={!!grant?.write} onChange={event=>permission(type,'write',event.target.checked)}/></td></tr>;
           })}
         </tbody></table>
+        <small>Удаление и восстановление доступны владельцу записи.</small>
         <button type="button" className="btn primary align-start" disabled={busy} onClick={()=>void run(async()=>{await call('pair/grants',{permissions});updatePair();},'Права обновлены.')}>Сохранить права</button>
       </>}
       {pair&&<button type="button" className="btn align-start" disabled={busy} onClick={()=>{if(window.confirm('Отозвать взаимный доступ к профилям?'))void run(async()=>{await call('pair/end',{pair:pair.pair_id});setInvitation('');updatePair();},'Доступ отозван.');}}>Разорвать связь</button>}
@@ -139,7 +148,19 @@ export function CloudSettings({profile,settings,refresh,exit}:{profile:CloudProf
         {progress&&<p role="status">Обработано {progress}</p>}
       </>}
     </section>
-    <section className="panel stack"><h2>Оформление</h2><ThemeOptions settings={settings} change={patch=>{void updateSettings(patch);}}/></section>
+    {profile.own&&<form className="panel stack" onSubmit={event=>{event.preventDefault();void run(async()=>{localStorage.setItem(goalKey,goal.trim());},'Цель сохранена на этом устройстве.');}}>
+      <h2>Личная цель</h2><label className="field">Моя цель<textarea value={goal} onChange={event=>setGoal(event.target.value)} maxLength={240} rows={2}/></label>
+      <button type="submit" className="btn align-start" disabled={busy}>Сохранить цель</button>
+    </form>}
+    <section className="panel stack"><h2>Оформление</h2>
+      <div className="theme-grid">{themes.map(([id,label,color])=><button type="button" className={'theme-option'+(settings.theme===id?' selected':'')} aria-pressed={settings.theme===id} key={id} onClick={()=>changeTheme({theme:id,autoTheme:false})}>
+        <span className="theme-swatch" style={{background:id==='Arctic'?'#EEF5FF':id==='AMOLED'?'#000':'#141821'}}><i style={{background:id==='Custom'?customPalette(settings.customAccent??color).accent:color}}/></span>
+        <span>{label}</span>
+      </button>)}</div>
+      <label className="field cf-labeled-control">Пользовательский акцент<input aria-label="Пользовательский акцент" type="color" value={settings.customAccent??'#C4B5FD'} onChange={event=>changeTheme({theme:'Custom',customAccent:event.target.value,autoTheme:false})}/></label>
+      <label className="field cf-check"><input type="checkbox" checked={settings.animation!==false} onChange={event=>changeTheme({animation:event.target.checked})}/> Анимации</label>
+    </section>
+    {profile.own&&<a href="?local=1#home" className="btn align-start">Локальный дневник</a>}
     <button className="btn align-start" onClick={exit}>Выйти из аккаунта</button>
   </div>;
 }

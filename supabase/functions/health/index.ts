@@ -1,8 +1,8 @@
 import { digest, oauthAccess, oauthScopes, oauthServer } from './oauth.ts';
 import { z } from 'zod';
 import { strToU8, zipSync } from 'fflate';
-import { ageAt, analyze, dayIn, recoveryScore, shiftDay } from './analytics.ts';
-import { analyticsFilter, append, batch, canonical, day, exportFilter, filter, finish, grants, profileUpdate, recordRef, records, remove, update, uuid, type Input, type Saved } from './schema.ts';
+import { ageAt, analyze, dayIn, recoveryScore, shiftDay, workoutRecords, workoutStats } from './analytics.ts';
+import { analyticsFilter, append, batch, canonical, day, exerciseFilter, exportFilter, filter, finish, grants, patch, profileUpdate, recordRef, records, remove, update, uuid, type Input, type Saved } from './schema.ts';
 import { advertisedTools, experimentalToolLimit, openapi, toolset, type ToolName, validateLog } from './tools.ts';
 
 const url = Deno.env.get('SUPABASE_URL')!;
@@ -79,8 +79,10 @@ const dispatch = <T>(actor: Actor, operation: string, args: object = {}) => acto
   ? rpc<T>('health_oauth_records',{token_digest:actor.oauth,operation,args})
   : rpc<T>('health_dispatch',{actor_id:actor.actor,operation,args});
 const consentRoutes = new Set([
-  'profiles/list','profiles/get','daily','history','analytics','records/get','records/batch','records/update','records/delete',
+  'profiles/list','profiles/get','daily','history','analytics','analytics/exercise','records/get','records/batch',
+  'records/update','records/patch','records/delete','records/restore','workouts/append','workouts/finish',
 ]);
+const editRoutes = new Set(['records/update','records/patch','records/delete','records/restore','workouts/append','workouts/finish']);
 const oauthRoute = (route:string) => consentRoutes.has(route)||route.startsWith('log/');
 const profile = async (actor: Actor, id: string) => {
   const profiles = await dispatch<Profile[]>(actor, 'profiles');
@@ -119,7 +121,7 @@ async function operate(actor: Actor, route: string, body: unknown): Promise<unkn
   if (appOnly.has(route) && route.startsWith('oauth/')) return oauth.consent(actor.actor,route,body);
   if (actor.oauth && (!tool || !oauthRoute(route) || (body && typeof body === 'object' && 'profile_id' in body && body.profile_id !== actor.actor))) throw denied();
   if (tool && !tool.read && !actor.can_write) throw denied();
-  if (actor.oauth && !actor.can_edit && (route==='records/update'||route==='records/delete')) {
+  if (actor.oauth && !actor.can_edit && editRoutes.has(route)) {
     throw new HttpError(403,'EDIT_CONSENT_REQUIRED','Переподключите MAKAK FIT и разрешите редактирование записей.');
   }
   if (tool) body = tool.schema.parse(body);
@@ -160,19 +162,33 @@ async function operate(actor: Actor, route: string, body: unknown): Promise<unkn
       const today = 'date' in args && args.date ? args.date : dayIn(new Date(), target.timezone);
       const from = route === 'daily' ? today : 'from' in args ? args.from : undefined;
       const to = route === 'daily' ? today : 'to' in args ? args.to : undefined;
-      const rows = bounded(await dispatch<Saved[]>(actor, 'all', { profile_id: args.profile_id, from, to }));
-      const base = await dispatch<Saved[]>(actor, 'all', { profile_id: args.profile_id, from: shiftDay(to ?? today, -28), to: to ?? today, type: 'recovery' });
-      const daily = await dispatch<Saved[]>(actor, 'all', { profile_id: args.profile_id, from: shiftDay(to ?? today, -2), to: to ?? today });
       const age = ageAt(target.birth_date, today);
-      const latest = (type: Input['type']) => dispatch<Saved[]>(actor, 'history', { profile_id: args.profile_id, type, to, limit: 1 });
-      const [weight, sleep, workout, recent] = await Promise.all([latest('body_weight'), latest('sleep'), latest('workout'),
-        dispatch<Saved[]>(actor, 'history', { profile_id: args.profile_id, from, to, limit: 6 })]);
+      const latest = (type: Input['type'], limit = 1) => dispatch<Saved[]>(actor, 'history', { profile_id: args.profile_id, type, to, limit });
+      const [sourceRows,base,daily,weight,sleep,workout,recent,previous] = await Promise.all([
+        dispatch<Saved[]>(actor, 'all', { profile_id: args.profile_id, from, to }),
+        dispatch<Saved[]>(actor, 'all', { profile_id: args.profile_id, from: shiftDay(to ?? today, -28), to: to ?? today, type: 'recovery' }),
+        dispatch<Saved[]>(actor, 'all', { profile_id: args.profile_id, from: shiftDay(to ?? today, -2), to: to ?? today }),
+        latest('body_weight'), latest('sleep'), latest('workout',15),
+        dispatch<Saved[]>(actor, 'history', { profile_id: args.profile_id, from, to, limit: 6 }),
+        route==='analytics'&&from&&target.read.includes('workout')
+          ?dispatch<Saved[]>(actor,'all',{profile_id:args.profile_id,to:shiftDay(from,-1),type:'workout'})
+          :Promise.resolve([]),
+      ]);
+      const report=analyze(bounded(sourceRows),target.timezone,from,to,age);
+      const previousStats=previous.length>experimentalToolLimit?null:previous.flatMap(row=>row.type==='workout'&&row.data.status==='finished'?[workoutStats(row)]:[]);
+      const personal_records=previousStats?.length?workoutRecords([...previousStats,...report.workouts],target.timezone,from,to):report.personal_records;
       const combined = [...new Map([...daily, ...base].map(row => [row.id, row])).values()];
-      return { ...analyze(rows, target.timezone, from, to, age), latest: { weight: weight[0] ?? null, sleep: sleep[0] ?? null,
+      return { ...report, personal_records, latest: { weight: weight[0] ?? null, sleep: sleep[0] ?? null,
         workout: workout.find(row => row.type === 'workout' && row.data.status === 'finished') ?? null },
         recovery: recoveryScore(combined, target.timezone, to ?? today, age), recent: recent.slice(0,6), synced_at: new Date().toISOString() };
     }
     case 'records/get': return dispatch(actor, 'record', recordRef.parse(body));
+    case 'analytics/exercise': {
+      const {profile_id,exercise_id,from,to}=exerciseFilter.parse(body);
+      const target=await profile(actor,profile_id);
+      const rows=bounded(await dispatch<Saved[]>(actor,'all',{profile_id,type:'workout',from,to}));
+      return analyze(rows,target.timezone,from,to).exercises.filter(item=>item.exercise_id===exercise_id);
+    }
     case 'records/events': return dispatch(actor, 'events', recordRef.parse(body));
     case 'records/create': {
       if (!actor.can_write) throw denied();
@@ -186,6 +202,24 @@ async function operate(actor: Actor, route: string, body: unknown): Promise<unkn
     case 'records/update': {
       const args = update.parse(body);
       return dispatch(actor, 'update', { ...args, record: parsedRecord(args.record) });
+    }
+    case 'records/patch': {
+      const {data,confidence,recorded_at,...args}=patch.parse(body);
+      if(actor.actor!==args.profile_id)throw denied();
+      const ref={profile_id:args.profile_id,record_id:args.record_id};
+      const current=await dispatch<Saved>(actor,'record',ref);
+      if(current.deleted_at)throw notFound();
+      // Reconstruct the same validated update on retry, even after later edits.
+      // The update RPC checks authorization, revision and idempotency atomically.
+      const events=current.revision>args.revision
+        ?await rpc<{revision:number;snapshot:Saved}[]>('health_dispatch',{actor_id:actor.actor,operation:'events',args:ref}):[];
+      const base=events.find(event=>event.revision===args.revision)?.snapshot??current;
+      if(base.revision!==args.revision)throw new HttpError(409,'REVISION_CONFLICT',errors.REVISION_CONFLICT[1]);
+      const patchData={...base.data,...data} as Record<string,unknown>;
+      for (const [key,value] of Object.entries(data??{}))if(value===null)delete patchData[key];
+      const record=records.parse({profile_id:base.profile_id,type:base.type,source:base.source,confidence:confidence??base.confidence,
+        recorded_at:recorded_at??base.recorded_at,idempotency_key:args.idempotency_key,data:patchData});
+      return dispatch(actor,'update',{...args,record:parsedRecord(record)});
     }
     case 'workouts/append': return dispatch(actor, 'append', append.parse(body));
     case 'workouts/finish': return dispatch(actor, 'finish', finish.parse(body));

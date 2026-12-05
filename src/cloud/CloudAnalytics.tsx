@@ -1,175 +1,292 @@
-import { useMemo, useState } from 'react';
-import { Activity, Dumbbell, Droplet, Flame, HeartPulse, Moon, Scale, Utensils } from 'lucide-react';
-import { analyze, recoveryScore, sleepMinutes } from '../../supabase/functions/health/analytics';
+import { useState } from 'react';
+import { ArrowDown, ArrowRight, ArrowUp, CalendarDays, Droplet, Dumbbell, Flame, Moon, Scale, Settings2, Sparkles } from 'lucide-react';
+import { dayIn, mean, type analyze, type recoveryScore } from '../../supabase/functions/health/analytics';
 import type { Saved } from '../../supabase/functions/health/schema';
-import { Empty, Records } from './CloudRecords';
-import type { CloudProfile } from './client';
-import { heading, measureName, num, stampLabel, time } from './presentation';
+import { art } from '../profile';
+import { download, type CloudProfile } from './client';
+import { Records } from './CloudRecords';
+import { Chart, type ChartMode } from './PerformanceChart';
+import { calendarDays, mealSummary, muscleKey, muscleNames, observations, rollingWeight, trainingHighlights } from './performance';
+import { formatRange, measureName, num, sources, stampLabel, time } from './presentation';
 
 export type Report = ReturnType<typeof analyze> & {
   latest: {weight:Extract<Saved,{type:'body_weight'}>|null;sleep:Extract<Saved,{type:'sleep'}>|null;workout:Extract<Saved,{type:'workout'}>|null};
   recent:Saved[]; synced_at:string; recovery:ReturnType<typeof recoveryScore>;
 };
-type Point = {date:string;value:number|null};
-const group = (points:Point[], method:'sum'|'mean' = 'mean') => {
-  if(points.length<=45)return points;
-  const step = Math.ceil(points.length/40);
-  return Array.from({length:Math.ceil(points.length/step)},(_,index)=>{
-    const segment=points.slice(index*step,(index+1)*step), values=segment.flatMap(point=>point.value===null?[]:[point.value]);
-    return {date:segment.length>1?segment[0].date+' — '+segment.at(-1)!.date:segment[0].date,
-      value:values.length?values.reduce((sum,value)=>sum+value,0)/(method==='mean'?values.length:1):null};
-  });
-};
-export function Chart({title,points,unit='',second,method='mean'}:{title:string;points:Point[];unit?:string;second?:{points:Point[];title:string;unit:string};method?:'sum'|'mean'}) {
-  const values=useMemo(()=>group(points,method),[points,method]);
-  const extra=useMemo(()=>second?group(second.points):[],[second]);
-  const [picked,setPicked]=useState<number|null>(null);
-  const max=Math.max(1,...values.map(point=>point.value??0));
-  const otherMax=Math.max(1,...extra.map(point=>point.value??0));
-  const current=picked===null?null:values[picked];
-  return <section className="panel cf-chart">
-    <div className="row between cf-wrap"><h3>{title}</h3><span className="muted">{unit}</span></div>
-    {!values.some(point=>point.value!==null)&&!extra.some(point=>point.value!==null)?<Empty/>:<>
-      <div className="cf-chart-plot" role="group" aria-label={title}>
-        {values.map((point,index)=><button type="button" className={'cf-bar'+(picked===index?' selected':'')} key={index}
-          aria-label={point.date+' · '+num(point.value,unit)+(second?' · '+second.title+' '+num(extra[index]?.value,second.unit):'')} title={point.date+' · '+num(point.value,unit)}
-          onClick={()=>setPicked(index)} onFocus={()=>setPicked(index)} onPointerEnter={()=>setPicked(index)}>
-          {point.value!==null&&<span style={{height:Math.max(3,point.value/max*100)+'%'}}/>}
-          {extra[index]?.value!=null&&<span className="cf-bar-alt" style={{height:Math.max(3,extra[index].value!/otherMax*100)+'%'}}/>}
-        </button>)}
+
+export const emptyValue = 'Нет данных';
+export const valueOf = (value: number | null | undefined, unit = '') => value == null ? emptyValue : num(value,unit);
+export const duration = (value: number | null | undefined) => value == null ? emptyValue : time(value);
+export const series = (report:Report,metric:keyof Report['series'][number]) => report.series.map(row=>({date:row.date,value:typeof row[metric]==='number'?row[metric] as number:null}));
+type StatIcon = typeof Scale;
+
+export function Stat({label,value,detail,icon:Icon,href}:{label:string;value:string;detail?:string;icon?:StatIcon;href?:string}) {
+  const content = <><span className="cf-stat-label">{Icon&&<Icon size={16}/>}{label}</span>
+    <strong className={value===emptyValue?'cf-stat-missing':undefined}>{value}</strong>{detail&&<small>{detail}</small>}</>;
+  return href ? <a href={href} className="panel cf-stat">{content}</a> : <article className="panel cf-stat">{content}</article>;
+}
+
+export function Macro({values,caption}:{values:{protein:number|null;fat:number|null;carbs:number|null};caption?:string}) {
+  const parts = [
+    {label:'Белки',value:values.protein,kcal:(values.protein??0)*4,color:'var(--accent)'},
+    {label:'Жиры',value:values.fat,kcal:(values.fat??0)*9,color:'var(--cyan)'},
+    {label:'Углеводы',value:values.carbs,kcal:(values.carbs??0)*4,color:'var(--green)'},
+  ];
+  const total = parts.reduce((sum,part)=>sum+part.kcal,0);
+  const known = parts.every(part=>part.value!==null);
+  let edge = 0;
+  const colors = known&&total>0?parts.map(part=>{
+    const start=edge;
+    edge+=part.kcal/total*100;
+    return [part.color,start+'%',edge+'%'].join(' ');
+  }):[];
+  return <section className="panel cf-macro">
+    <div><h3>Баланс КБЖУ</h3>{caption&&<p className="muted">{caption}</p>}</div>
+    <div className="cf-macro-content">
+      <div className="cf-donut" style={{background:colors.length?'conic-gradient('+colors.join(',')+')':undefined}}>
+        <div><strong>{colors.length?num(total):'—'}</strong><small>ккал из БЖУ</small></div>
       </div>
-      <div className="row between cf-wrap cf-chart-foot"><span>{values[0].date}</span><span>{values.at(-1)?.date}</span></div>
-      <p className="cf-chart-label" aria-live="polite">{current?current.date+' · '+num(current.value,unit)+(second&&picked!==null?' · '+second.title+' '+num(extra[picked]?.value,second.unit):''):'Нажмите на столбец, чтобы увидеть значение.'}</p>
-      {second&&<small>Фиолетовый — {title}. Голубой — {second.title}. У рядов отдельные шкалы.</small>}
-      {points.length>45&&<small>Для длинного периода соседние даты объединены. Столбец показывает {method==='sum'?'сумму':'среднее'} записанных значений.</small>}
-    </>}
-  </section>;
-}
-const series = (report:Report,metric:keyof Report['series'][number]) => report.series.map(row=>({date:row.date,value:typeof row[metric]==='number'?row[metric] as number:null}));
-function Stat({label,value,detail,icon:Icon}:{label:string;value:string;detail?:string;icon?:typeof Activity}) {
-  return <article className="panel cf-stat"><div>{Icon&&<Icon size={18}/>}<span>{label}</span></div><strong>{value}</strong>{detail&&<small>{detail}</small>}</article>;
-}
-function Macro({report}:{report:Report}) {
-  const {protein,fat,carbs}=report.totals;
-  const total=(protein??0)+(fat??0)+(carbs??0);
-  return <section className="panel stack cf-macro"><h3>Белки, жиры и углеводы</h3>
-    {total>0&&<div className="cf-macro-track" aria-hidden="true">{[protein,fat,carbs].map((value,index)=><span key={index} style={{width:100*(value??0)/total+'%'}}/>)}</div>}
-    <div className="cf-stat-grid"><Stat label="Белки" value={num(protein,'г')}/><Stat label="Жиры" value={num(fat,'г')}/><Stat label="Углеводы" value={num(carbs,'г')}/></div>
-  </section>;
-}
-export function Overview({report,profile,changed,periodLabel}:{report:Report;profile:CloudProfile;changed:()=>void;periodLabel:string}) {
-  const last=report.latest;
-  return <div className="stack cf-report">
-    <div className="cf-stat-grid">
-      <Stat label="Последний вес" value={num(last.weight?.data.value,'кг')} icon={Scale} detail={report.weight_change===null?undefined:'За период '+(report.weight_change>0?'+':'')+num(report.weight_change,'кг')}/>
-      <Stat label="Калории за период" value={num(report.totals.kcal,'ккал')} icon={Flame}/>
-      <Stat label="Жидкость за период" value={num(report.totals.water,'мл')} icon={Droplet}/>
-      <Stat label="Последний сон" value={time(last.sleep?sleepMinutes(last.sleep):null)} icon={Moon} detail={report.averages.sleep===null?undefined:'В среднем '+time(report.averages.sleep)}/>
-      <Stat label="Последняя тренировка" value={last.workout?.data.title??'—'} icon={Dumbbell} detail={last.workout?stampLabel(last.workout.recorded_at,profile.timezone):undefined}/>
-      <Stat label="Нагрузка за период" value={num(report.totals.volume,'кг × повт.')} icon={Dumbbell} detail={report.workouts.length?report.totals.sets+' рабочих подходов':undefined}/>
-      <Stat label="Восстановление" value={num(report.recovery.score,'/ 100')} icon={HeartPulse} detail={report.recovery.score===null?'Мало данных':report.recovery.confidence==='high'?'Больше исходных данных':'Ограниченная оценка'}/>
-      <Stat label="Шаги за период" value={num(report.totals.steps,'шагов')} icon={Activity} detail={report.totals.active_minutes===null?undefined:time(report.totals.active_minutes)+' активности'}/>
+      <dl className="cf-macro-legend">{parts.map(part=><div key={part.label}><dt><i style={{background:part.color}}/>{part.label}</dt><dd>{valueOf(part.value,'г')}</dd></div>)}</dl>
     </div>
-    <section className="stack" aria-label="Аналитика за период">
-      <div className="row between cf-wrap"><h2>Аналитика за период</h2><small>{periodLabel}</small><a href="#analytics">Вся аналитика</a></div>
-      <div className="cf-two"><Chart title="Калории по дням" points={series(report,'kcal')} unit="ккал" method="sum"/>
-        <Chart title="Тренировочная нагрузка по дням" points={series(report,'volume')} unit="кг × повт." method="sum"/>
-        <Chart title="Динамика веса" points={series(report,'weight')} unit="кг"/><Macro report={report}/>
+    {!known&&<small className="muted">Для распределения нужны все три макронутриента.</small>}
+  </section>;
+}
+
+export function Intelligence({report,previous,brief=false}: { report: Report; previous?: Report | null; brief?: boolean }) {
+  const findings = observations(report,previous);
+  return <section className="panel cf-intelligence stack">
+    <header className="row between cf-wrap"><h2><Sparkles size={19}/> MAKAK Intelligence</h2>{brief&&<a href="#analytics">Открыть отчёт <ArrowRight size={15}/></a>}</header>
+    <small className="muted">{formatRange({from:report.from??undefined,to:report.to??undefined})}</small>
+    {findings.length?<ul>{findings.slice(0,brief?4:8).map(item=><li data-tone={item.tone} key={item.title}><strong>{item.title}</strong><p>{item.detail}</p></li>)}</ul>:<p className="cf-empty">Для выводов пока нет сопоставимых записей.</p>}
+  </section>;
+}
+
+const widgets = { metrics:'Показатели', progress:'Динамика', training:'Тренировки и рекорды', intelligence:'MAKAK Intelligence', records:'Последние записи' } as const;
+const widgetIds = Object.keys(widgets) as (keyof typeof widgets)[];
+type Widget = keyof typeof widgets;
+type Layout = { order: Widget[]; hidden: Widget[] };
+
+function storedLayout(key: string): Layout {
+  try {
+    const saved = JSON.parse(localStorage.getItem(key)??'null') as Partial<Layout>|null;
+    const valid = (values: unknown) => Array.isArray(values) ? values.filter((id):id is Widget=>widgetIds.includes(id)) : [];
+    return { order:[...new Set([...valid(saved?.order),...widgetIds])], hidden:valid(saved?.hidden) };
+  } catch { return {order:widgetIds,hidden:[]}; }
+}
+
+export function Overview({report,profile,changed,periodLabel,today,next,previous,weekStart,weekCount}:{report:Report;profile:CloudProfile;changed:()=>void;periodLabel:string;today:Report|null;next:Saved|null;previous:Report|null;weekStart:string;weekCount:number|null}) {
+  const key = 'makak-dashboard-layout:'+profile.id;
+  const [layout,setLayout] = useState(()=>storedLayout(key));
+  const [editing,setEditing] = useState(false);
+  const [preferenceError,setPreferenceError] = useState(false);
+  const [metric,setMetric] = useState<'weight'|'volume'|'sleep'>('weight');
+  const localToday = dayIn(new Date(),profile.timezone);
+  const day = today?.series.find(row=>row.date===localToday)??report.series.find(row=>row.date===localToday);
+  const sleep = today?.latest.sleep ?? report.latest.sleep;
+  const weight = today?.latest.weight ?? report.latest.weight;
+  const training = today?.latest.workout ?? report.latest.workout;
+  const trend = {weight:['Динамика веса','кг'],volume:['Тренировочный объём','кг × повт.'],sleep:['Продолжительность сна','мин']} as const;
+  const recent = today ? [...new Map([...today.recent,...report.recent].map(row=>[row.id,row])).values()].slice(0,6) : report.recent;
+  const best = report.personal_records?.slice(0,4)??[];
+  const periodBest = report.exercises.filter(item=>item.personal_record&&item.best_load!==null).sort((a,b)=>b.personal_record!.localeCompare(a.personal_record!)).slice(0,4);
+  const week = weekCount ?? (report.from && report.from>weekStart || report.to && report.to<localToday
+    ? null : report.series.filter(row=>row.date>=weekStart&&row.date<=localToday).reduce((sum,row)=>sum+row.sessions,0));
+  const set = (next:Layout) => {
+    setLayout(next);
+    try { localStorage.setItem(key,JSON.stringify(next));setPreferenceError(false); }
+    catch { setPreferenceError(true); }
+  };
+  const move = (item:Widget,direction:number) => {
+    const order=[...layout.order], index=order.indexOf(item);
+    [order[index],order[index+direction]]=[order[index+direction],order[index]];
+    set({...layout,order});
+  };
+  const panels = {
+    metrics:<div className="cf-stat-grid cf-home-metrics">
+      <Stat label="Калории сегодня" value={valueOf(day?.kcal,'ккал')} icon={Flame} href="#nutrition"/>
+      <Stat label="Сон сегодня" value={duration(day?.sleep)} icon={Moon} href="#sleep" detail={sleep?'Последняя запись · '+stampLabel(sleep.recorded_at,profile.timezone):undefined}/>
+      <Stat label="Вода сегодня" value={valueOf(day?.water,'мл')} icon={Droplet} href="#water"/>
+      <Stat label="Тренировки за 7 дней" value={valueOf(week||null)} icon={Dumbbell} href="#workouts"/>
+    </div>,
+    progress:<div className="cf-home-grid"><div className="stack cf-trend">
+      <div className="cf-tabs" aria-label="Показатель главного графика">{Object.entries(trend).map(([id,[label]])=><button type="button" className="btn" aria-pressed={metric===id} key={id} onClick={()=>setMetric(id as typeof metric)}>{label}</button>)}</div>
+      <Chart title={trend[metric][0]} mode={metric==='volume'?'bars':'line'} points={series(report,metric)} unit={trend[metric][1]} method={metric==='volume'?'sum':metric==='weight'?'last':'mean'} dayLinks/>
+    </div><Macro values={{protein:day?.protein??null,fat:day?.fat??null,carbs:day?.carbs??null}} caption="Сегодня"/></div>,
+    training:<div className="cf-home-grid cf-home-training">
+      <section className="panel stack"><h2><CalendarDays size={19}/> План тренировок</h2>
+        {next?.type==='workout'?<><strong>{next.data.title}</strong><p className="muted">{stampLabel(next.recorded_at,profile.timezone)}</p><a href={'#workout?id='+next.id}>Открыть тренировку</a></>:<p className="cf-empty">Предстоящих тренировок нет в календаре.</p>}
+        {training?.type==='workout'&&<a href={'#workout?id='+training.id}>Последняя · {training.data.title}</a>}
+        <a href="#calendar">Календарь <ArrowRight size={16}/></a>
+      </section>
+      <section className="panel stack"><h2>{best.length?'Личные рекорды':'Лучшие веса за период'}</h2>
+        {best.length?<dl className="cf-kv">{best.map(item=><div key={item.key+item.workout_id}><dt><a href={'#workout?id='+item.workout_id}>{item.name}</a><small>{item.date}</small></dt><dd>{num(item.value,item.unit)}</dd></div>)}</dl>:
+          periodBest.length?<dl className="cf-kv">{periodBest.map(item=><div key={item.key}><dt><a href={'#exercise?key='+encodeURIComponent(item.key)}>{item.name}</a><small>{item.personal_record}</small></dt><dd>{num(item.best_load,'кг')}</dd></div>)}</dl>:<p className="cf-empty">Нет данных о рабочих весах.</p>}
+      </section>
+    </div>,
+    intelligence:<Intelligence report={report} previous={previous} brief/>,
+    records:<section className="panel stack"><div className="row between cf-wrap"><h2>Последние записи</h2><a href="#history">Вся история <ArrowRight size={16}/></a></div>
+      <Records profile={profile} rows={recent} changed={changed}/></section>,
+  };
+  return <div className="stack cf-report cf-dashboard">
+    <section className="cf-hero">
+      <div className="cf-hero-content"><span className="cf-hero-date">{new Intl.DateTimeFormat('ru',{timeZone:profile.timezone,dateStyle:'full'}).format(new Date())}</span>
+        <h2>{profile.own?'Привет, '+profile.name:profile.name}</h2>
+        <div className="cf-hero-value"><strong>{valueOf(weight?.type==='body_weight'?weight.data.value:null,'кг')}</strong><span>Последний вес</span></div>
+        <div className="cf-hero-period"><span>{periodLabel}</span>{report.weight_change!==null&&<span>{report.weight_change>0?'+':''}{num(report.weight_change,'кг')} за период</span>}</div>
       </div>
+      <img src={art('emblem')} alt="" className="cf-hero-image"/>
     </section>
-    <section className="panel stack"><div className="row between"><h2>Последние записи</h2><a href="#history">Вся история</a></div>
-      <Records profile={profile} rows={report.recent} changed={changed}/></section>
+    <div className="row between cf-wrap"><h2>Ваши показатели</h2><button className="btn" type="button" aria-expanded={editing} onClick={()=>setEditing(!editing)}><Settings2 size={16}/> Виджеты</button></div>
+    {editing&&<section className="panel stack"><h3>Порядок и видимость</h3>
+      {layout.order.map((id,index)=><div className="cf-widget-row" key={id}>
+        <label><input type="checkbox" checked={!layout.hidden.includes(id)} onChange={event=>set({...layout,hidden:event.target.checked?layout.hidden.filter(item=>item!==id):[...layout.hidden,id]})}/>{widgets[id]}</label>
+        <button type="button" className="icon-btn" disabled={!index} aria-label={'Выше · '+widgets[id]} onClick={()=>move(id,-1)}><ArrowUp size={17}/></button>
+        <button type="button" className="icon-btn" disabled={index===layout.order.length-1} aria-label={'Ниже · '+widgets[id]} onClick={()=>move(id,1)}><ArrowDown size={17}/></button>
+      </div>)}
+      {preferenceError&&<p role="status">Браузер не смог сохранить настройки виджетов.</p>}
+    </section>}
+    {layout.order.filter(id=>!layout.hidden.includes(id)).map(id=><div key={id}>{panels[id]}</div>)}
   </div>;
 }
 
-const targets = {load:'С внешним весом',bodyweight:'Собственный вес',added_load:'С отягощением',assisted:'С помощью',time:'На время',distance:'Дистанция'};
-const equipment = {barbell:'Штанга',dumbbells:'Гантели',machine:'Тренажёр',cable:'Блок',bodyweight:'Собственный вес',other:'Другое'};
-export function Training({report}:{report:Report}) {
-  const [exercise,setExercise] = useState('');
-  const [a,setA] = useState('');
-  const [b,setB] = useState('');
-  const picked=report.exercises.find(item=>item.key===exercise)??report.exercises[0];
-  const left=report.workouts.find(row=>row.id===a)??report.workouts.at(-1);
-  const right=report.workouts.find(row=>row.id===b)??report.workouts.at(-2);
-  const workoutDays=report.series.filter(row=>row.sessions>0);
-  const pause=workoutDays.length>1?Math.max(...workoutDays.slice(1).map((row,index)=>Math.round((Date.parse(row.date)-Date.parse(workoutDays[index].date))/86400000)-1)):null;
-  return <div className="stack cf-report">
-    <div className="cf-stat-grid"><Stat label="Тренировки" value={report.workouts.length?num(report.totals.sessions):'—'}/><Stat label="Рабочие подходы" value={report.workouts.length?num(report.totals.sets):'—'}/>
-      <Stat label="Повторения" value={num(report.totals.reps)}/><Stat label="Общая длительность" value={time(report.totals.duration===null?null:report.totals.duration/60)}/><Stat label="Самый длинный перерыв" value={num(pause,'дн.')}/></div>
-    <div className="cf-two"><Chart title="Объём по дням" points={series(report,'volume')} unit="кг × повт." method="sum"/><Chart title="Частота тренировок" points={series(report,'sessions')} unit="занятий" method="sum"/></div>
-    <section className="panel stack"><h2>Нагрузка по мышцам</h2>
-      {report.muscles.length?<dl className="cf-kv">{report.muscles.map(row=><div key={row.muscle}><dt>{row.muscle}</dt><dd>{num(row.sets,'подх.')}</dd></div>)}</dl>:<Empty>Нет рабочих подходов с указанием мышц.</Empty>}
-      <small>Подход распределяется поровну между указанными для упражнения группами мышц.</small>
-    </section>
-    <section className="panel stack"><h2>История упражнения</h2>
-      {picked?<><label className="field">Упражнение<select value={picked.key} onChange={event=>setExercise(event.target.value)}>{report.exercises.map(row=><option key={row.key} value={row.key}>{row.name} · {equipment[row.equipment]} · {targets[row.mode]}</option>)}</select></label>
-        <div className="cf-stat-grid"><Stat label="Макс. рабочий вес" value={num(picked.best_load,'кг')} detail={picked.personal_record??undefined}/><Stat label="Расчётный 1ПМ" value={num(picked.best_e1rm,'кг')}/><Stat label="Изменение веса" value={num(picked.change,'кг')}/></div>
-        <div className="cf-two"><Chart title="Рабочий вес" points={picked.points.map(row=>({date:row.date,value:row.load}))} unit="кг"/>
-          <Chart title={picked.mode==='time'?'Лучшее время':picked.mode==='distance'?'Наибольшая дистанция':'Лучший подход по повторениям'} points={picked.points.map(row=>({date:row.date,value:picked.mode==='time'?row.max_seconds:picked.mode==='distance'?row.max_distance:row.best_reps}))} unit={picked.mode==='time'?'с':picked.mode==='distance'?'м':'повт.'}/></div>
-        <small>Расчётный 1ПМ по формуле Эпли применяется к внешнему весу и подходам до 10 повторений. Вес гантелей сравнивается по тому формату, в котором он был записан.</small>
-        <p>Сон и сила {relation(picked.sleep_strength)} · отдых и сила {relation(picked.rest_strength)}</p>
-      </>:<Empty/>}
-    </section>
-    <section className="panel stack"><h2>Сравнение тренировок</h2>
-      {left&&right?<><div className="cf-controls">{([[left,setA],[right,setB]] as const).map(([row,update],index)=><label className="field" key={index}>Тренировка {index+1}<select value={row.id} onChange={event=>update(event.target.value)}>{report.workouts.map(item=><option key={item.id} value={item.id}>{item.at.slice(0,10)} · {item.title}</option>)}</select></label>)}</div>
-        <div className="cf-two">{[left,right].map((row,index)=><div className="cf-compare" key={index}><h3>{row.title}</h3><p>{num(row.volume,'кг × повт.')} · {num(row.sets,'подх.')} · {time(row.duration===null?null:row.duration/60)}</p>{row.kcal!==null&&<p>Оценка {num(row.kcal,'ккал')} · {row.kcal_source}</p>}</div>)}</div>
-      </>:<Empty>Для сравнения нужны две завершённые тренировки.</Empty>}
-    </section>
-  </div>;
-}
-
-export function Health({section,report}:{section:string;report:Report}) {
-  if(section==='nutrition')return <div className="stack cf-report"><div className="cf-stat-grid">
-    <Stat label="Калории в среднем" value={num(report.averages.kcal,'ккал / день')} icon={Utensils}/>
-    <Stat label="Приёмов пищи в дни с записями" value={num(report.averages.meals)}/>
-    <Stat label="Приёмов с оценочными значениями" value={num(report.series.reduce((sum,row)=>sum+row.estimated_meals,0))}/>
-    </div><div className="cf-two"><Chart title="Калории по дням" points={series(report,'kcal')} unit="ккал" method="sum"/><Macro report={report}/></div>
-    <Chart title="Питание" points={series(report,'kcal')} unit="ккал" second={{points:series(report,'steps'),title:'Шаги',unit:'шагов'}}/></div>;
-  if(section==='body')return <div className="stack cf-report"><div className="cf-two">
-    <Chart title="Вес" points={series(report,'weight')} unit="кг"/>
-    <section className="panel stack"><h3>Изменения за период</h3><dl className="cf-kv"><div><dt>Вес</dt><dd>{num(report.weight_change,'кг')}</dd></div>{report.measurements.map(row=><div key={row.metric}><dt>{measureName(row.metric)}</dt><dd>Среднее {num(row.mean)} · изменение {num(row.change)}</dd></div>)}</dl></section>
-    {report.measurements.map(row=><Chart key={row.metric} title={measureName(row.metric)} points={row.points}/>)}</div></div>;
-  if(section==='sleep')return <div className="stack cf-report"><div className="cf-stat-grid">
-    <Stat label="Средний сон" value={time(report.averages.sleep)} icon={Moon}/>
-    <Stat label="Разброс времени засыпания" value={time(report.sleep.bedtime_spread)}/>
-    <Stat label="Разброс времени пробуждения" value={time(report.sleep.wake_spread)}/>
-    <Stat label="В среднем ниже возрастного ориентира" value={time(report.sleep.shortage_minutes)} detail={report.sleep.minimum===null?'Укажите дату рождения':'Нижняя граница '+time(report.sleep.minimum)}/>
-    </div><div className="cf-two"><Chart title="Продолжительность сна" points={series(report,'sleep')} unit="мин"/><Chart title="Время пробуждения" points={series(report,'wake')} unit="мин после полуночи"/><Chart title="Засыпание" points={series(report,'bedtime')} unit="мин после полуночи"/></div>
-    <small>Сон относится к дате пробуждения в часовом поясе профиля. Ориентир по продолжительности — <a href="https://www.cdc.gov/sleep/about/index.html" rel="noreferrer" target="_blank">CDC</a>.</small></div>;
-  if(section==='water')return <div className="stack cf-report"><div className="cf-stat-grid"><Stat label="Всего жидкости" value={num(report.totals.water,'мл')} icon={Droplet}/><Stat label="Среднее за дни с записями" value={num(report.averages.water,'мл')}/></div>
-    <div className="cf-two"><Chart title="Жидкость по дням" points={series(report,'water')} unit="мл" method="sum"/><Chart title="Распределение по часам" points={report.water_by_hour.map((value,index)=>({date:String(index).padStart(2,'0')+':00',value}))} unit="мл"/></div></div>;
-  return <div className="stack cf-report">
-    <section className="panel stack"><h2>Оценка восстановления</h2><strong className="cf-score">{num(report.recovery.score,'/ 100')}</strong>
-      <p className="muted">{report.recovery.score===null?'Для оценки пока мало данных.':report.recovery.confidence==='high'?'Оценка учитывает несколько разных показателей.':'Оценка опирается на ограниченный набор показателей.'}</p>
-      {report.recovery.factors.length>0&&<dl className="cf-kv">{report.recovery.factors.map(row=><div key={row.label}><dt>{row.label} · {row.observed}</dt><dd>{num(row.score,'/ 100')}</dd></div>)}</dl>}
-      <small>Это ориентир для дневника. За динамикой пульса и HRV следим после семи отдельных дней наблюдений. Среднее баллов доступных факторов даёт итоговую оценку.</small>
-    </section>
-    <div className="cf-two"><Chart title="Готовность к тренировке" points={series(report,'readiness')} unit="/ 10"/><Chart title="Пульс в покое" points={series(report,'pulse')} unit="уд/мин"/><Chart title="HRV" points={series(report,'hrv')} unit="мс"/><Chart title="Активность" points={series(report,'steps')} unit="шагов"/></div>
-  </div>;
-}
-const relation = (stat:{r:number|null;days:number}) => stat.r===null?'недостаточно сопоставимых данных ('+stat.days+')':'r = '+num(stat.r)+' · '+stat.days+' дн.';
-const relationshipLabels = {sleep_recovery:'Сон и готовность',sleep_load:'Сон и тренировочная нагрузка',sleep_mood:'Сон и настроение',load_fatigue:'Нагрузка и усталость',kcal_steps:'Питание и шаги',kcal_weight:'Питание и вес'};
-const chartMetrics={weight:['Вес','кг'],sleep:['Сон','мин'],water:['Вода','мл'],kcal:['Питание','ккал'],steps:['Шаги','шагов'],volume:['Нагрузка','кг × повт.'],fatigue:['Усталость','/ 10'],readiness:['Готовность','/ 10']} as const;
-export function General({report,comparison}:{report:Report;comparison:Report|null}) {
-  const [a,setA]=useState<keyof typeof chartMetrics>('sleep');
-  const [b,setB]=useState<keyof typeof chartMetrics>('readiness');
-  return <div className="stack cf-report"><div className="cf-stat-grid">
-    <Stat label="Дни с записями" value={num(report.recorded_days)}/><Stat label="Дни без записей" value={num(report.missing_days)}/>
-    <Stat label="Средняя калорийность" value={num(report.averages.kcal,'ккал')}/><Stat label="Средний сон" value={time(report.averages.sleep)}/>
-    </div>
-    {comparison&&<section className="panel stack"><h2>Сравнение периодов</h2><dl className="cf-kv">
-      <div><dt>Сон в среднем</dt><dd>{time(report.averages.sleep)} / {time(comparison.averages.sleep)}</dd></div>
-      <div><dt>Калории в среднем</dt><dd>{num(report.averages.kcal)} / {num(comparison.averages.kcal)}</dd></div>
-      <div><dt>Вода в среднем</dt><dd>{num(report.averages.water,'мл')} / {num(comparison.averages.water,'мл')}</dd></div>
-      <div><dt>Тренировки</dt><dd>{report.totals.sessions} / {comparison.totals.sessions}</dd></div>
-      <div><dt>Изменение веса</dt><dd>{num(report.weight_change,'кг')} / {num(comparison.weight_change,'кг')}</dd></div>
+export function Health({section,report,comparison,dayReport,dayRows,day,setDay,profile,changed}:{section:string;report:Report;comparison:Report|null;dayReport:Report|null;dayRows:Saved[];day:string;setDay:(value:string)=>void;profile:CloudProfile;changed:()=>void}) {
+  if(section==='nutrition') {
+    const recorded = mealSummary(dayRows,profile.timezone);
+    const selected = dayReport?.series.find(row=>row.date===day)??report.series.find(row=>row.date===day);
+    const foodDays = report.series.filter(row=>row.meals!==null);
+    const strengthDates=new Set(report.workouts.filter(row=>row.movements.some(item=>item.best_reps!==null))
+      .map(row=>dayIn(row.at,profile.timezone)));
+    const trainingDays = foodDays.filter(row=>strengthDates.has(row.date));
+    const otherDays = foodDays.filter(row=>!strengthDates.has(row.date));
+    const average = (rows:typeof foodDays) => mean(rows.flatMap(row=>row.kcal===null?[]:[row.kcal]));
+    const allMeals = foodDays.reduce((sum,row)=>sum+(row.meals??0),0);
+    const withAll = foodDays.some(row=>row.full_meals!==undefined)?foodDays.reduce((sum,row)=>sum+(row.full_meals??0),0):null;
+    return <div className="stack cf-report">
+      <div className="row between cf-wrap"><h2>Дневной отчёт</h2><label className="field">День питания<input type="date" value={day} onChange={event=>{if(event.target.value)setDay(event.target.value);}}/></label></div>
+      <div className="cf-home-grid"><section className="panel cf-nutrition-hero stack"><span>Зарегистрировано за день</span><strong>{valueOf(selected?.kcal,'ккал')}</strong>
+        <dl className="cf-kv"><div><dt>Вода</dt><dd>{valueOf(selected?.water,'мл')}</dd></div><div><dt>Клетчатка</dt><dd>{valueOf(selected?.fiber??recorded.fiber,'г')}</dd></div><div><dt>Сахар</dt><dd>{valueOf(selected?.sugar??recorded.sugar,'г')}</dd></div>
+          <div><dt>Калории и БЖУ указаны</dt><dd>{!selected?.meals?emptyValue:(selected.full_meals??recorded.complete)+' / '+selected.meals}</dd></div></dl></section>
+        <Macro values={{protein:selected?.protein??null,fat:selected?.fat??null,carbs:selected?.carbs??null}}/>
+      </div>
+      {recorded.disagreements.length>0&&<p className="panel cf-note" role="status">Калории и энергия из БЖУ расходятся · {recorded.disagreements.map(row=>row.data.name).join(', ')}.</p>}
+      <section className="panel stack"><h2>Приёмы пищи</h2>{recorded.groups.length
+        ?recorded.groups.map(group=><div key={group.name} className="cf-meal-group stack"><div className="row between cf-wrap"><h3>{group.name}</h3><span>{valueOf(group.kcal,'ккал')}</span></div>
+          <Records profile={profile} rows={group.rows} changed={changed} editable create={false}/>
+          <small className="muted">{[...new Set(group.rows.map(row=>row.data.nutrition_source??sources[row.source]))].join(' · ')}</small>
+        </div>):<p className="cf-empty">Нет данных о приёмах пищи.</p>}
+      </section>
+      <h2>Питание за период</h2>
+      <div className="cf-stat-grid"><Stat label="Средняя калорийность" value={valueOf(report.averages.kcal,'ккал')}/><Stat label="Дни с силовой тренировкой" value={valueOf(average(trainingDays),'ккал')} detail={trainingDays.length+' дн. с питанием и подходами на повторения'}/><Stat label="Дни без записанной силовой" value={valueOf(average(otherDays),'ккал')} detail={otherDays.length+' дн. с питанием'}/><Stat label="Записи с полным КБЖУ" value={withAll!==null&&allMeals?withAll+' / '+allMeals:emptyValue}/></div>
+      <div className="cf-two"><Chart title="Калорийность по дням" points={series(report,'kcal')} unit="ккал" mode="bars" method="sum" dayLinks/><Macro values={report.averages} caption="Среднее за дни с записанным показателем"/></div>
+      <Chart title="Регулярность записей о питании" points={series(report,'meals')} unit="зап." mode="heat" dayLinks/>
+      {report.nutrition&&<div className="cf-two">
+        <Chart title="Часто записываемые продукты" points={report.nutrition.foods.map(row=>({date:row.name,value:row.count}))} unit="зап." mode="horizontal"/>
+        <Chart title="Приёмы пищи за период" points={report.nutrition.meal_types.map(row=>({date:row.name,value:row.count}))} unit="зап." mode="horizontal"/>
+      </div>}
+    </div>;
+  }
+  if(section==='body')return <div className="stack cf-report">
+    <div className="cf-stat-grid"><Stat label="Последний вес" value={valueOf(report.latest.weight?.data.value,'кг')} icon={Scale}/><Stat label="Изменение за период" value={valueOf(report.weight_change,'кг')}/><Stat label="Последнее среднее за 7 дней" value={valueOf(rollingWeight(report.series).at(-1)?.value,'кг')}/></div>
+    <Chart title="История веса" points={series(report,'weight')} unit="кг" method="last" dayLinks/>
+    <Chart title="Скользящее среднее за 7 дней" points={rollingWeight(report.series)} unit="кг" method="last" dayLinks/>
+    <small className="muted">Среднее учитывает доступные замеры за последние семь календарных дней в выбранном периоде.</small>
+    {comparison&&<section className="panel stack"><h2>Динамика за два периода</h2><dl className="cf-kv">
+      <div><dt>Изменение веса</dt><dd>{valueOf(report.weight_change,'кг')} / {valueOf(comparison.weight_change,'кг')}</dd></div>
+      {report.measurements.map(row=><div key={row.metric}><dt>{measureName(row.metric)}</dt>
+        <dd>{valueOf(row.change)} / {valueOf(comparison.measurements.find(item=>item.metric===row.metric)?.change)}</dd></div>)}
     </dl></section>}
-    <section className="panel stack"><h2>Совмещённый график</h2><div className="cf-controls">
-      {([[a,setA],[b,setB]] as const).map(([value,setValue],index)=><label className="field" key={index}>{index===0?'Первый показатель':'Второй показатель'}<select value={value} onChange={event=>setValue(event.target.value as keyof typeof chartMetrics)}>{Object.entries(chartMetrics).map(([key,[label]])=><option key={key} value={key}>{label}</option>)}</select></label>)}
-    </div><Chart title={chartMetrics[a][0]} points={series(report,a)} unit={chartMetrics[a][1]} second={{title:chartMetrics[b][0],points:series(report,b),unit:chartMetrics[b][1]}}/></section>
-    <section className="panel stack"><h2>Связи между показателями</h2><dl className="cf-kv">{Object.entries(report.relations).map(([key,value])=><div key={key}><dt>{relationshipLabels[key as keyof typeof relationshipLabels]}</dt><dd>{relation(value)}</dd></div>)}</dl>
-      <small>Коэффициент корреляции описывает совпадение изменений в днях с обоими показателями. Причинную связь по нему определить нельзя.</small>
+    <div className="cf-two">{report.measurements.map(row=><Chart key={row.metric} title={measureName(row.metric)} points={row.points} method="last" dayLinks/>)}</div>
+  </div>;
+  if(section==='water')return <div className="stack cf-report">
+    <div className="cf-stat-grid"><Stat label="Зарегистрировано жидкости" value={valueOf(report.totals.water,'мл')} icon={Droplet}/><Stat label="Среднее за дни с записями" value={valueOf(report.averages.water,'мл')}/></div>
+    <div className="cf-two"><Chart title="Жидкость по дням" points={series(report,'water')} unit="мл" mode="bars" method="sum" dayLinks/><Chart title="Жидкость по часам" points={report.water_by_hour.map((value,index)=>({date:String(index).padStart(2,'0')+':00',value}))} unit="мл" mode="bars"/></div>
+  </div>;
+  const inSleep=section==='sleep';
+  const recentDates = calendarDays(report.to??day,'week');
+  return <div className="stack cf-report">
+    {!inSleep&&<Intelligence report={report}/>}
+    <div className="cf-stat-grid"><Stat label="Средний сон" value={duration(report.averages.sleep)} icon={Moon}/>
+      <Stat label="Разброс времени засыпания" value={duration(report.sleep.bedtime_spread)}/>
+      <Stat label="Средняя оценка качества" value={valueOf(mean(report.series.flatMap(row=>row.sleep_quality==null?[]:[row.sleep_quality])),'/ 10')}/>
+      <Stat label="Разброс времени пробуждения" value={duration(report.sleep.wake_spread)}/></div>
+    <div className="cf-two"><Chart title="Продолжительность сна" points={series(report,'sleep')} unit="мин" dayLinks/>
+      {inSleep?<Chart title="Время пробуждения" points={series(report,'wake')} unit="мин от полуночи" dayLinks/>:<Chart title="Сон и нагрузка" points={series(report,'sleep')} unit="мин" mode="combined" second={{points:series(report,'volume'),title:'Тоннаж',unit:'кг × повт.'}} dayLinks/>}</div>
+    {inSleep?<div className="cf-two"><Chart title="Время засыпания" points={series(report,'bedtime')} unit="мин от полуночи" dayLinks/><Chart title="Качество сна" points={series(report,'sleep_quality')} unit="/ 10" dayLinks/></div>:<>
+      <section className="panel stack"><div className="row between cf-wrap"><h2>Последняя неделя периода</h2><a href="#calendar">Календарь восстановления</a></div>
+        <div className="cf-recovery-days">{recentDates.map(date=>{const row=report.series.find(item=>item.date===date);
+          return <a key={date} href={'#calendar?date='+date}><span>{date.slice(8)}</span><strong>{duration(row?.sleep)}</strong><small>{row?.sessions?row.sessions+' трен.':'—'}</small></a>;})}</div>
+      </section>
+      <div className="cf-two">{([['fatigue','Усталость','/ 10'],['soreness','Болезненность','/ 10'],['stress','Стресс','/ 10'],['mood','Настроение','/ 10'],['pulse','Пульс в покое','уд/мин'],['hrv','HRV','мс'],['water','Вода','мл']] as const).map(([metric,label,unit])=><Chart key={metric} title={label} points={series(report,metric)} unit={unit} dayLinks/>)}</div>
+    </>}
+    {report.sleep.minimum!==null&&<small>Возрастной ориентир для сравнения · <a href="https://www.cdc.gov/sleep/about/index.html" rel="noreferrer" target="_blank">CDC</a></small>}
+  </div>;
+}
+
+const chartMetrics={weight:['Вес','кг'],sleep:['Сон','мин'],water:['Вода','мл'],kcal:['Калории','ккал'],protein:['Белки','г'],fat:['Жиры','г'],carbs:['Углеводы','г'],steps:['Шаги','шагов'],volume:['Тоннаж','кг × повт.'],sessions:['Тренировки',''],fatigue:['Усталость','/ 10'],readiness:['Самооценка готовности','/ 10'],pulse:['Пульс','уд/мин']} as const;
+const formats: [ChartMode,string][] = [['line','Линия'],['bars','Столбцы'],['horizontal','Горизонтальный'],['heat','Тепловая карта'],['combined','Комбинированный'],['scatter','Рассеяние'],['ring','Кольцо']];
+const relationshipLabels: Record<keyof Report['relations'],string> = {sleep_recovery:'Сон и самооценка готовности',sleep_load:'Сон и нагрузка',sleep_mood:'Сон и настроение',load_fatigue:'Нагрузка и усталость',kcal_steps:'Калории и шаги',kcal_weight:'Калории и вес'};
+
+export function General({report,comparison,profile}:{report:Report;comparison:Report|null;profile:CloudProfile}) {
+  const [a,setA]=useState<keyof typeof chartMetrics>('volume');
+  const [b,setB]=useState<keyof typeof chartMetrics>('sleep');
+  const [mode,setMode]=useState<ChartMode>('line');
+  const [unit,setUnit]=useState('metric');
+  const [exercise,setExercise]=useState('');
+  const [muscle,setMuscle]=useState('');
+  const tags=[...new Set(report.workouts.flatMap(item=>item.movements.flatMap(row=>row.muscles.map(muscleKey))))].sort();
+  const filtered=!!exercise||!!muscle;
+  const points=(metric:keyof typeof chartMetrics)=>{
+    const data=series(report,metric);
+    const scale=unit==='imperial'&&['weight','volume'].includes(metric)?2.20462262:1;
+    const grouped = filtered && (metric==='volume'||metric==='sessions') ? new Map<string,{sessions:number;volumes:number[]}>() : null;
+    if(grouped)for(const workout of report.workouts){
+      const movements=workout.movements.filter(item=>(!exercise||item.key===exercise)&&(!muscle||item.muscles.some(tag=>muscleKey(tag)===muscle)));
+      if(!movements.length)continue;
+      const date=dayIn(workout.at,profile.timezone), entry=grouped.get(date)??{sessions:0,volumes:[]};
+      entry.sessions++;
+      entry.volumes.push(...movements.flatMap(item=>item.volume===null?[]:[item.volume]));
+      grouped.set(date,entry);
+    }
+    return data.map(point=>{
+      const group=grouped?.get(point.date);
+      const volume=group?.volumes.length?group.volumes.reduce((sum,value)=>sum+value,0):null;
+      const value=grouped?(metric==='volume'?volume:group?.sessions??null):point.value;
+      return {...point,value:value===null?null:Math.round(value*scale*100)/100};
+    });
+  };
+  const units=(metric:keyof typeof chartMetrics)=>unit==='imperial'&&metric==='weight'?'фунт':unit==='imperial'&&metric==='volume'?'фунт × повт.':chartMetrics[metric][1];
+  const primary=points(a);
+  function exportChart(format:'csv'|'json') {
+    const rows=primary.map(point=>({...point,unit:units(a),metric:a}));
+    const data=format==='json'?JSON.stringify(rows,null,2):['date,metric,value',...rows.map(row=>[row.date,row.metric,row.value??''].join(','))].join('\r\n');
+    download(new Blob([data],{type:format==='json'?'application/json':'text/csv;charset=utf-8'}),'makak-analytics-'+a+'.'+format);
+  }
+  return <div className="stack cf-report">
+    <section className="panel cf-analysis-controls stack"><div className="row between cf-wrap"><h2>Конструктор графиков</h2><div className="row cf-wrap"><button type="button" className="btn" onClick={()=>exportChart('csv')}>CSV</button><button type="button" className="btn" onClick={()=>exportChart('json')}>JSON</button></div></div>
+      <div className="cf-controls">
+        <label className="field">Показатель<select value={a} onChange={event=>setA(event.target.value as typeof a)}>{Object.entries(chartMetrics).map(([id,[label]])=><option key={id} value={id}>{label}</option>)}</select></label>
+        <label className="field">Вид графика<select value={mode} onChange={event=>setMode(event.target.value as ChartMode)}>{formats.map(([id,label])=><option key={id} value={id}>{label}</option>)}</select></label>
+        {(mode==='scatter'||mode==='combined')&&<label className="field">Второй показатель<select value={b} onChange={event=>setB(event.target.value as typeof b)}>{Object.entries(chartMetrics).map(([id,[label]])=><option key={id} value={id}>{label}</option>)}</select></label>}
+        <label className="field">Масса<select value={unit} onChange={event=>setUnit(event.target.value)}><option value="metric">Килограммы</option><option value="imperial">Фунты</option></select></label>
+        {(a==='volume'||a==='sessions'||((mode==='scatter'||mode==='combined')&&(b==='volume'||b==='sessions')))&&<>
+          <label className="field">Упражнение<select value={exercise} onChange={event=>setExercise(event.target.value)}><option value="">Все упражнения</option>{report.exercises.map(item=><option key={item.key} value={item.key}>{item.name} · {item.equipment}</option>)}</select></label>
+          <label className="field">Мышечная группа<select value={muscle} onChange={event=>setMuscle(event.target.value)}><option value="">Все группы</option>{tags.map(tag=><option key={tag} value={tag}>{muscleNames[tag as keyof typeof muscleNames]??tag}</option>)}</select></label>
+        </>}
+      </div>
     </section>
-    {report.recent.length>0&&<section className="panel stack"><h2>Из чего сложился отчёт</h2><ul className="cf-audit">{report.recent.map(row=><li key={row.id}>{heading(row)}</li>)}</ul></section>}
+    <Chart title={chartMetrics[a][0]} points={primary} unit={units(a)} mode={mode} method={['kcal','volume','water','steps','sessions'].includes(a)?'sum':a==='weight'?'last':'mean'}
+      second={mode==='scatter'||mode==='combined'?{points:points(b),title:chartMetrics[b][0],unit:units(b)}:undefined} dayLinks/>
+    {comparison&&<section className="panel stack"><h2>Сравнение периодов</h2><dl className="cf-kv">
+      <div><dt>Средняя длительность сна</dt><dd>{duration(report.averages.sleep)} / {duration(comparison.averages.sleep)}</dd></div>
+      <div><dt>Средняя калорийность</dt><dd>{valueOf(report.averages.kcal,'ккал')} / {valueOf(comparison.averages.kcal,'ккал')}</dd></div>
+      <div><dt>Тренировки</dt><dd>{report.totals.sessions} / {comparison.totals.sessions}</dd></div>
+      <div><dt>Тоннаж</dt><dd>{valueOf(report.totals.volume,'кг × повт.')} / {valueOf(comparison.totals.volume,'кг × повт.')}</dd></div>
+      <div><dt>Изменение веса</dt><dd>{valueOf(report.weight_change,'кг')} / {valueOf(comparison.weight_change,'кг')}</dd></div>
+    </dl></section>}
+    <Intelligence report={report} previous={comparison}/>
+    <section className="panel stack"><h2>Связи между показателями</h2><dl className="cf-kv">{Object.entries(report.relations).map(([key,value])=><div key={key}><dt>{relationshipLabels[key as keyof typeof relationshipLabels]}</dt><dd>{value.r===null?'Мало данных':'r = '+num(value.r)} · {value.days} дн.</dd></div>)}</dl>
+      <small className="muted">Коэффициент корреляции описывает совпадение изменений в днях с обоими показателями.</small>
+    </section>
+    {trainingHighlights(report.exercises).length>0&&<a className="btn align-start" href="#workouts">Силовая аналитика <ArrowRight size={17}/></a>}
   </div>;
 }

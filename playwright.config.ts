@@ -2,6 +2,7 @@ import { defineConfig, devices } from '@playwright/test';
 
 export default defineConfig({
   testDir: './tests',
+  testIgnore: '**/cloud.spec.ts',
   fullyParallel: true,
   workers: 2,
   use: {
@@ -14,7 +15,7 @@ export default defineConfig({
     screenshot: 'only-on-failure',
   },
   projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
-  webServer: {
+  webServer: process.env.MAKAK_EXTERNAL_PREVIEW ? undefined : {
     command: 'node scripts/preview-classic.mjs',
     url: 'http://127.0.0.1:4173',
     reuseExistingServer: !process.env.CI,

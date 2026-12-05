@@ -165,6 +165,7 @@ function App() {
       <div className="side-top"><a href="#home" aria-label="MAKAK FIT, главная" onClick={() => setMenu(false)}><Brand/></a><button type="button" ref={menuClose} className="icon-btn menu-close" aria-label="Закрыть меню" onClick={() => {setMenu(false);menuToggle.current?.focus({preventScroll:true});}}><X size={21}/></button></div>
       <nav aria-label="Основное меню" className="side-nav">{primary.map(nav)}</nav>
       <nav aria-label="Другие разделы" className="side-nav secondary"><p className="eyebrow">ДНЕВНИК И ДАННЫЕ</p>{secondary.map(nav)}</nav>
+      {!classicInterface&&!Capacitor.isNativePlatform()&&<a href="./#home" className="nav-link">Облачная аналитика</a>}
       <div className="side-footer"><span className="signal"/> Хранение на устройстве <span className="app-version">v{APP_VERSION}</span></div>
     </aside>
     <button className={'menu-overlay'+(menu?' open':'')} tabIndex={-1} aria-hidden={!menu} aria-label="Закрыть боковое меню" onClick={() => {setMenu(false);menuToggle.current?.focus({preventScroll:true});}}/>
@@ -199,4 +200,6 @@ function CloudEntry() {
   const applyUpdate = useRefresh();
   return <Suspense fallback={<Loading/>}><CloudApp applyUpdate={applyUpdate}/></Suspense>;
 }
-if (root) createRoot(root).render(classicInterface || Capacitor.isNativePlatform() ? <App/> : <CloudEntry/>);
+const cloudQuery=new URLSearchParams(location.search);
+const localRequested=cloudQuery.get('local')==='1'&&!cloudQuery.has('authorize');
+if (root) createRoot(root).render(classicInterface || Capacitor.isNativePlatform() || localRequested ? <App/> : <CloudEntry/>);

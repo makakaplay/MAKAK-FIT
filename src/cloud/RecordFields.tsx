@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { localDateTime } from '../journals/model';
 import type { Saved } from '../../supabase/functions/health/schema';
 
@@ -9,6 +10,9 @@ type Field = {
   required?: boolean;
 };
 type Values = Record<string, unknown>;
+export type RecordDraft = { [K in Saved['type']]: Pick<Extract<Saved,{type:K}>, 'type'|'data'> }[Saved['type']];
+type SetDraft = {id:string;data:Values};
+type ExerciseDraft = {id:string;data:Values;sets:SetDraft[]};
 const number = (key:string,label:string,required=false):Field => ({key,label,kind:'number',required});
 const text = (key:string,label:string,required=false):Field => ({key,label,required});
 const choice = (key:string,label:string,options:Record<string,string>):Field => ({key,label,options,required:true});
@@ -20,7 +24,7 @@ const fields: Record<Saved['type'], Field[]> = {
   body_weight:[number('value','Вес, кг',true)],
   measurement:[text('metric','Показатель (код или custom:название)',true),number('value','Значение',true),
     choice('unit','Единица',{cm:'Сантиметры',custom:'Своя единица'}),comment()],
-  meal:[text('name','Название блюда',true),text('meal','Приём пищи'),number('grams','Порция, г'),
+  meal:[text('name','Название блюда',true),text('meal','Приём пищи'),number('grams','Порция, г'),number('quantity','Количество порций'),
     number('kcal','Калорийность, ккал'),number('protein','Белки, г'),number('fat','Жиры, г'),number('carbs','Углеводы, г'),
     number('fiber','Клетчатка, г'),number('sugar','Сахар, г'),text('nutrition_source','Источник расчёта'),
     {key:'photo_estimate',label:'Оценено по фотографии',kind:'check'},comment()],
@@ -38,10 +42,11 @@ const fields: Record<Saved['type'], Field[]> = {
 };
 const phases = [number('deep_minutes','Глубокий сон, мин'),number('rem_minutes','Быстрый сон, мин'),
   number('light_minutes','Лёгкий сон, мин'),number('awake_minutes','Бодрствование, мин')];
-const exercises = [text('name','Название упражнения',true),text('exercise_id','Код варианта упражнения',true),
+const exercises = [text('name','Название упражнения',true),text('exercise_id','Код варианта упражнения'),
   choice('equipment','Оборудование',{bodyweight:'Собственный вес',barbell:'Штанга',dumbbells:'Гантели',machine:'Тренажёр',cable:'Блок',other:'Другое'}),
   choice('mode','Режим',{load:'Вес',bodyweight:'Собственный вес',added_load:'Дополнительный вес',assisted:'С поддержкой',time:'Время',distance:'Дистанция'}),
-  {key:'muscles',label:'Группы мышц через запятую',kind:'list'} as Field,comment('comment')];
+  {key:'muscles',label:'Мышцы через запятую',kind:'list'} as Field,
+  {key:'secondary_muscles',label:'Косвенная нагрузка через запятую',kind:'list'} as Field,comment('comment')];
 const sets = [choice('kind','Тип подхода',{work:'Рабочий',warmup:'Разминка',drop:'Дроп-сет',test:'Контрольный'}),
   number('load_kg','Вес, кг'),number('extra_kg','Дополнительный вес, кг'),number('assistance_kg','Поддержка, кг'),
   number('reps','Повторения'),number('seconds','Длительность, с'),number('distance_m','Дистанция, м'),number('rest_seconds','Отдых, с'),
@@ -55,7 +60,7 @@ function valuesFrom(form:FormData, schema:Field[], original:Values, prefix='') {
   const values = {...original};
   for (const {key,kind} of schema) {
     const raw = String(form.get(prefix+key)??'').trim();
-    if (kind==='list') values[key]=raw.split(',').map(item=>item.trim()).filter(Boolean);
+    if (kind==='list'&&raw) values[key]=raw.split(',').map(item=>item.trim()).filter(Boolean);
     else if (!raw) delete values[key];
     else if (kind==='number') values[key]=Number(raw);
     else if (kind==='time') values[key]=editedDate(raw,original[key] as string|undefined);
@@ -65,7 +70,7 @@ function valuesFrom(form:FormData, schema:Field[], original:Values, prefix='') {
   return values;
 }
 
-export function editData(form:FormData, row:Saved) {
+export function editData(form:FormData, row:RecordDraft) {
   const data = valuesFrom(form,fields[row.type],row.data);
   if (row.type==='sleep') {
     const phaseData=valuesFrom(form,phases,row.data.phases??{},'phases.');
@@ -73,10 +78,14 @@ export function editData(form:FormData, row:Saved) {
     else delete data.phases;
   }
   if (row.type==='workout') {
-    data.exercises=row.data.exercises.map((exercise,index)=>{
-      const prefix=`exercises.${index}.`;
-      return {...valuesFrom(form,exercises,exercise,prefix),
-        sets:exercise.sets.map((set,setIndex)=>valuesFrom(form,sets,set,`${prefix}sets.${setIndex}.`))};
+    const ids=form.has('workout_layout')?form.getAll('workout_exercise').map(String):row.data.exercises.map((_,index)=>String(index));
+    data.exercises=ids.map(id=>{
+      const exercise=row.data.exercises[Number(id)];
+      const prefix=`exercises.${id}.`;
+      const setIds=form.has('workout_layout')?form.getAll(prefix+'set').map(String):exercise?.sets.map((_,index)=>String(index))??[];
+      const fields=valuesFrom(form,exercises,exercise??{},prefix);
+      return {...fields,exercise_id:fields.exercise_id??String(fields.name??'').trim().toLocaleLowerCase('ru'),
+        sets:setIds.map(setId=>valuesFrom(form,sets,exercise?.sets[Number(setId)]??{},`${prefix}sets.${setId}.`))};
     });
   }
   return data;
@@ -101,17 +110,39 @@ function Inputs({schema,values,prefix=''}:{schema:Field[];values:Values;prefix?:
   </div>;
 }
 
-export function RecordFields({row}:{row:Saved}) {
+function WorkoutFields({row}:{row:Extract<RecordDraft,{type:'workout'}>}) {
+  const [movements,setMovements]=useState<ExerciseDraft[]>(()=>row.data.exercises.map((exercise,index)=>({
+    id:String(index),data:exercise,sets:exercise.sets.map((set,index)=>({id:String(index),data:set})),
+  })));
+  const updateSets=(id:string,fn:(sets:SetDraft[])=>SetDraft[])=>setMovements(current=>current.map(item=>item.id===id?{...item,sets:fn(item.sets)}:item));
+  return <>
+    <input type="hidden" name="workout_layout" value="1"/>
+    {movements.map((item,index)=>{
+      const prefix=`exercises.${item.id}.`;
+      return <fieldset className="stack" key={item.id}><legend>{String(item.data.name??'Упражнение '+(index+1))}</legend>
+        <input type="hidden" name="workout_exercise" value={item.id}/>
+        <Inputs schema={exercises} values={item.data} prefix={prefix}/>
+        {item.sets.map((set,setIndex)=><fieldset className="stack cf-set-editor" key={set.id}><legend>Подход {setIndex+1}</legend>
+          <input type="hidden" name={prefix+'set'} value={set.id}/>
+          <Inputs schema={sets} values={set.data} prefix={`${prefix}sets.${set.id}.`}/>
+          <button type="button" className="btn align-start" onClick={()=>updateSets(item.id,rows=>rows.filter(value=>value.id!==set.id))}>Убрать подход {setIndex+1}</button>
+        </fieldset>)}
+        <div className="row cf-wrap">
+          <button type="button" className="btn" disabled={item.sets.length>=100} onClick={()=>updateSets(item.id,rows=>[...rows,{id:crypto.randomUUID(),data:{kind:'work'}}])}>Добавить подход</button>
+          <button type="button" className="btn" onClick={()=>setMovements(current=>current.filter(value=>value.id!==item.id))}>Убрать упражнение</button>
+        </div>
+      </fieldset>;
+    })}
+    <button type="button" className="btn align-start" disabled={movements.length>=80} onClick={()=>setMovements(current=>[...current,{
+      id:crypto.randomUUID(),data:{equipment:'barbell',mode:'load'},sets:[],
+    }])}>Добавить упражнение</button>
+  </>;
+}
+
+export function RecordFields({row}:{row:RecordDraft}) {
   return <>
     <Inputs schema={fields[row.type]} values={row.data}/>
     {row.type==='sleep'&&<fieldset className="stack"><legend>Фазы сна</legend><Inputs schema={phases} values={row.data.phases??{}} prefix="phases."/></fieldset>}
-    {row.type==='workout'&&row.data.exercises.map((exercise,index)=>{
-      const prefix=`exercises.${index}.`;
-      return <fieldset className="stack" key={index}><legend>{exercise.name}</legend>
-        <Inputs schema={exercises} values={exercise} prefix={prefix}/>
-        {exercise.sets.map((set,setIndex)=><fieldset className="stack" key={setIndex}><legend>Подход {setIndex+1}</legend>
-          <Inputs schema={sets} values={set} prefix={`${prefix}sets.${setIndex}.`}/></fieldset>)}
-      </fieldset>;
-    })}
+    {row.type==='workout'&&<WorkoutFields row={row}/>}
   </>;
 }

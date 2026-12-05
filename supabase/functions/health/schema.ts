@@ -27,7 +27,8 @@ export const exercise = z.strictObject({
   exercise_id: text, name: text,
   equipment: z.enum(['bodyweight', 'barbell', 'dumbbells', 'machine', 'cable', 'other']),
   mode: z.enum(['load', 'bodyweight', 'added_load', 'assisted', 'time', 'distance']),
-  muscles: z.array(text).max(12).default([]), sets: z.array(set).max(100), comment: note.optional(),
+  muscles: z.array(text).max(12).default([]), secondary_muscles: z.array(text).max(12).optional(),
+  sets: z.array(set).max(100), comment: note.optional(),
 }).superRefine((entry, ctx) => {
   entry.sets.forEach((value, index) => {
     const field = { load: 'load_kg', added_load: 'extra_kg', assisted: 'assistance_kg' } as const;
@@ -43,7 +44,7 @@ export const payloads = {
   body_weight: z.strictObject({ value: z.number().gt(0).max(750), unit: z.literal('kg') }),
   measurement: z.strictObject({ metric: z.union([z.enum(['height', ...metrics]), z.string().regex(/^custom:.{1,100}$/u)]), value: positive, unit: z.enum(['cm', 'custom']), note: note.optional() })
     .refine(value => value.metric.startsWith('custom:') || (value.unit === 'cm' && value.value <= 500), 'Параметры тела указываются в сантиметрах.'),
-  meal: z.strictObject({ name: text, grams: positive.optional(), kcal: amount.optional(), protein: amount.optional(), fat: amount.optional(), carbs: amount.optional(), fiber: amount.optional(), sugar: amount.optional(), nutrition_source: text.optional(), photo_estimate: z.boolean().optional(), meal: text.optional(), note: note.optional() }),
+  meal: z.strictObject({ name: text, grams: positive.optional(), quantity: positive.optional(), kcal: amount.optional(), protein: amount.optional(), fat: amount.optional(), carbs: amount.optional(), fiber: amount.optional(), sugar: amount.optional(), nutrition_source: text.optional(), photo_estimate: z.boolean().optional(), meal: text.optional(), note: note.optional() }),
   water: z.strictObject({ ml: positive.max(10000), drink: text.optional(), note: note.optional() }),
   sleep: z.strictObject({
     start: instant, end: instant, minutes: z.number().gt(0).max(1440).optional(),
@@ -91,6 +92,9 @@ export const batch = z.strictObject({ profile_id: uuid, records: z.array(records
 export const recordRef = z.strictObject({ profile_id: uuid, record_id: uuid });
 const editRef = recordRef.extend({ revision: z.number().int().positive(), idempotency_key: key });
 export const update = editRef.extend({ record: records }).refine(value => value.record.profile_id === value.profile_id && value.record.idempotency_key === value.idempotency_key);
+export const patch = editRef.extend({
+  recorded_at: instant.optional(), confidence: confidence.optional(), data: z.record(z.string(), z.unknown()).optional(),
+}).refine(value => value.recorded_at!==undefined||value.confidence!==undefined||Object.keys(value.data??{}).length>0,'Укажите изменённые значения.');
 export const append = editRef.extend({ exercises: z.array(exercise).min(1).max(80) });
 export const finish = editRef.extend({ ended_at: instant, duration_seconds: seconds.optional(), difficulty: rating.optional(), wellbeing: rating.optional(), note: note.optional() });
 export const remove = editRef.extend({ confirm: z.literal(true) });
@@ -99,6 +103,8 @@ export const filter = z.strictObject({
   limit: z.number().int().min(1).max(100).optional(), before: instant.optional(), before_id: uuid.optional(), deleted: z.boolean().optional(),
 }).refine(value => (!value.from || !value.to || value.from <= value.to) && (!!value.before === !!value.before_id), 'Проверьте диапазон дат или указатель страницы.');
 export const analyticsFilter = z.strictObject({ profile_id: uuid, from: day.optional(), to: day.optional() })
+  .refine(value => !value.from || !value.to || value.from <= value.to);
+export const exerciseFilter = z.strictObject({ profile_id: uuid, from: day.optional(), to: day.optional(), exercise_id: text })
   .refine(value => !value.from || !value.to || value.from <= value.to);
 export const profileUpdate = z.strictObject({ name: text.max(60), timezone: z.string().max(80).refine(value => {
   try { new Intl.DateTimeFormat('en', { timeZone: value }); return true; } catch { return false; }

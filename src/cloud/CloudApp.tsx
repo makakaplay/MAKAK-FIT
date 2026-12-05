@@ -1,34 +1,58 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
-import { BarChart3, Dumbbell, HeartPulse, History, House, RefreshCw, ShieldCheck, UserRound } from 'lucide-react';
-import { art, Brand, useSettings, useTheme } from '../profile';
+import { BarChart3, CalendarDays, Droplet, Dumbbell, HeartPulse, History, House, Moon, Plus, RefreshCw, Scale, Settings, ShieldCheck, UserRound, Utensils } from 'lucide-react';
+import { art, Brand, defaultSettings, useTheme, type Settings as ProfileSettings } from '../profile';
 import { RouteBoundary } from '../RouteBoundary';
 import type { Saved } from '../../supabase/functions/health/schema';
+import { dayIn, shiftDay } from '../../supabase/functions/health/analytics';
 import { APP_VERSION } from '../version';
 import { ApiError, call, errorText, isSignedIn, recoverEmailSession, signIn, signOut, type CloudProfile } from './client';
 import { Records, Empty } from './CloudRecords';
-import { General, Health, Overview, Training, type Report } from './CloudAnalytics';
+import type { Report } from './CloudAnalytics';
+import type { Cursor, HistoryResult } from './CloudCalendar';
 import { formatRange, getRange, labels, periods, stampLabel, type Period, type Range } from './presentation';
-import { QuickEntry } from './QuickEntry';
 import { CloudConsent } from './CloudConsent';
+import { profilePreferences, savePreferences } from './preferences';
 import './cloud.css';
 
 const CloudSettings = lazy(()=>import('./CloudSettings').then(module=>({default:module.CloudSettings})));
-const tabs = [
-  {id:'home',label:'Обзор',icon:House}, {id:'workouts',label:'Тренировки',icon:Dumbbell},
-  {id:'health',label:'Здоровье',icon:HeartPulse}, {id:'analytics',label:'Аналитика',icon:BarChart3},
+const Overview = lazy(()=>import('./CloudAnalytics').then(module=>({default:module.Overview})));
+const Health = lazy(()=>import('./CloudAnalytics').then(module=>({default:module.Health})));
+const General = lazy(()=>import('./CloudAnalytics').then(module=>({default:module.General})));
+const Training = lazy(()=>import('./CloudTraining').then(module=>({default:module.Training})));
+const WorkoutDetail = lazy(()=>import('./CloudTraining').then(module=>({default:module.WorkoutDetail})));
+const CloudCalendar = lazy(()=>import('./CloudCalendar').then(module=>({default:module.CloudCalendar})));
+const QuickEntry = lazy(()=>import('./QuickEntry').then(module=>({default:module.QuickEntry})));
+const ProgressPhotos = lazy(()=>import('./ProgressPhotos').then(module=>({default:module.ProgressPhotos})));
+
+const mobile = [
+  {id:'home',label:'Главная',icon:House}, {id:'workouts',label:'Тренировки',icon:Dumbbell},
+  {id:'nutrition',label:'Питание',icon:Utensils}, {id:'analytics',label:'Аналитика',icon:BarChart3},
   {id:'profile',label:'Профиль',icon:UserRound},
 ] as const;
-const health = [
-  ['nutrition','Питание'],['body','Параметры тела'],['sleep','Сон'],['water','Вода'],['recovery','Восстановление'],
+const desktop = [
+  ...mobile.slice(0,3),
+  {id:'body',label:'Тело',icon:Scale}, {id:'recovery',label:'Восстановление',icon:HeartPulse},
+  {id:'analytics',label:'Аналитика',icon:BarChart3}, {id:'calendar',label:'Календарь',icon:CalendarDays},
+  {id:'history',label:'История записей',icon:History}, {id:'profile',label:'Настройки',icon:Settings},
 ] as const;
-type Page = typeof tabs[number]['id'] | typeof health[number][0] | 'history';
-const pageIds = new Set<string>([...tabs.map(row=>row.id),...health.map(row=>row[0]),'history']);
-const route = (): Page => {
-  const page=location.hash.slice(1).split('?')[0];
-  return pageIds.has(page)?page as Page:'home';
-};
-const categories: Partial<Record<Page,Saved['type'][]>> = {workouts:['workout'],nutrition:['meal'],body:['body_weight','measurement'],sleep:['sleep'],water:['water'],recovery:['recovery','activity']};
-type HistoryResult = {records:Saved[];next:{before:string;before_id:string}|null};
+const health = [
+  ['nutrition','Питание',Utensils],['body','Тело',Scale],['recovery','Восстановление',HeartPulse],['sleep','Сон',Moon],['water','Вода',Droplet],
+] as const;
+type Page = typeof desktop[number]['id'] | typeof health[number][0] | 'workout' | 'exercise';
+const pageIds = new Set<string>([...desktop.map(row=>row.id),...health.map(row=>row[0]),'workout','exercise','health','settings']);
+const titles:Record<Page,string> = {home:'Главная',workouts:'Тренировочный центр',exercise:'Аналитика упражнения',workout:'Тренировка',nutrition:'Питание',body:'Параметры тела',
+  recovery:'Восстановление',sleep:'Сон',water:'Вода',analytics:'Расширенная аналитика',calendar:'Календарь',history:'История записей',profile:'Профиль и настройки'};
+function route(hash: string): Page {
+  const value=hash.slice(1).split('?')[0];
+  return value==='health'?'recovery':value==='settings'?'profile':pageIds.has(value)?value as Page:'home';
+}
+const categories:Partial<Record<Page,Saved['type'][]>>={workouts:['workout'],nutrition:['meal'],body:['body_weight','measurement'],sleep:['sleep'],water:['water'],recovery:['recovery','activity']};
+const descending=(a:Saved,b:Saved)=>Date.parse(b.recorded_at)-Date.parse(a.recorded_at)||b.id.localeCompare(a.id);
+type HistoryPage = HistoryResult & { type?: Saved['type'] };
+
+function Skeleton({label='Загрузка данных'}:{label?:string}) {
+  return <div className="cf-skeleton-grid" role="status"><span className="cf-sr">{label}</span><div className="cf-skeleton"/><div className="cf-skeleton"/><div className="cf-skeleton"/></div>;
+}
 
 function Auth({signed}:{signed:()=>void}) {
   const [signup,setSignup]=useState(false);
@@ -36,7 +60,9 @@ function Auth({signed}:{signed:()=>void}) {
   const [error,setError]=useState('');
   const [message,setMessage]=useState('');
   async function submit(event:FormEvent<HTMLFormElement>) {
-    event.preventDefault(); const data=new FormData(event.currentTarget);
+    event.preventDefault();
+    if(busy)return;
+    const data=new FormData(event.currentTarget);
     setBusy(true);setError('');setMessage('');
     try {
       if(await signIn(String(data.get('email')),String(data.get('password')),signup))signed();
@@ -47,7 +73,7 @@ function Auth({signed}:{signed:()=>void}) {
   return <main className="cf-login">
     <article className="panel cf-login-card stack">
       <Brand/>
-      <header><h1>{signup?'Создать профиль':'Войти в MAKAK FIT'}</h1><p className="muted">Тренировки, сон и самочувствие в одном дневнике.</p></header>
+      <header><h1>{signup?'Создать профиль':'Войти в MAKAK FIT'}</h1><p className="muted">Персональная аналитика тренировок, питания и восстановления.</p></header>
       <form className="stack" onSubmit={submit}>
         <label className="field">Электронная почта<input type="email" name="email" autoComplete="email" inputMode="email" required/></label>
         <label className="field">Пароль<input type="password" name="password" autoComplete={signup?'new-password':'current-password'} required minLength={signup?10:1} maxLength={100}/></label>
@@ -57,184 +83,288 @@ function Auth({signed}:{signed:()=>void}) {
       </form>
       <button className="btn" type="button" disabled={busy} onClick={()=>{setSignup(!signup);setError('');setMessage('');}}>{signup?'Уже есть аккаунт':'Создать аккаунт'}</button>
       <p className="cf-private"><ShieldCheck size={16}/> Доступ к истории привязан к аккаунту.</p>
+      {!new URLSearchParams(location.search).has('authorize')&&<a href="?local=1#home">Открыть локальный дневник</a>}
     </article>
     <img className="cf-login-art" src={art('emblem')} alt=""/>
   </main>;
 }
 
-function Navigation({items= tabs,active,label,className}:{items?:typeof tabs;active:string;label:string;className:string}) {
+function Navigation({items,active,label,className}:{items:readonly {id:string;label:string;icon:typeof House}[];active:string;label:string;className:string}) {
   return <nav className={className} aria-label={label}>{items.map(({id,label,icon:Icon})=><a key={id} href={'#'+id} className={'nav-link'+(id===active?' current':'')} aria-current={id===active?'page':undefined}><Icon size={20}/><span>{label}</span></a>)}</nav>;
 }
-function FitContent({page,profile,rev,refresh,exit,signedOut}:{page:Page;profile:CloudProfile;rev:number;refresh:()=>void;exit:()=>void;signedOut:()=>void}) {
-  const settings=useSettings();
+
+function FitContent({page,params,profile,rev,refresh,exit,signedOut,settings,onPreferences}:{page:Page;params:URLSearchParams;profile:CloudProfile;rev:number;
+  refresh:()=>void;exit:()=>void;signedOut:()=>void;settings:ProfileSettings;onPreferences:(patch:Partial<ProfileSettings>)=>void}) {
+  const calendar=page==='calendar';
+  const direct=page==='workout';
+  const profilePage=page==='profile';
+  const isHealth=health.some(([id])=>id===page);
+  const supportsReport=!profilePage&&!calendar&&!direct&&page!=='history';
+  const today=dayIn(new Date(),profile.timezone);
   const [period,setPeriod]=useState<Period>('week');
   const [custom,setCustom]=useState<Range>({});
   const [compare,setCompare]=useState(false);
   const [compareRange,setCompareRange]=useState<Range>({});
+  const [day,setDay]=useState(today);
+  const [quick,setQuick]=useState(false);
   const [category,setCategory]=useState<Saved['type']|''>('');
   const [query,setQuery]=useState('');
   const [search,setSearch]=useState('');
   const [deleted,setDeleted]=useState(false);
   const [report,setReport]=useState<{key:string;data:Report}>();
-  const [comparison,setComparison]=useState<Report|null>(null);
-  const [history,setHistory]=useState<{key:string;rows:Saved[];next:HistoryResult['next']}>();
+  const [comparison,setComparison]=useState<{key:string;data:Report}>();
+  const [detail,setDetail]=useState<{key:string;data:Saved}>();
+  const [history,setHistory]=useState<{key:string;pages:HistoryPage[]}>();
+  const [daily,setDaily]=useState<{key:string;data:Report;rows:Saved[]}>();
+  const [next,setNext]=useState<{key:string;data:Saved|null}>();
+  const [weekCount,setWeekCount]=useState<{key:string;count:number}>();
   const [sync,setSync]=useState('');
-  const [busy,setBusy]=useState(false);
+  const [loading,setLoading]=useState(false);
+  const [loadingMore,setLoadingMore]=useState(false);
   const [error,setError]=useState('');
+  const [dailyError,setDailyError]=useState('');
   const req=useRef<AbortController|null>(null);
-  const isHealth=page==='health'||health.some(([id])=>id===page);
-  const section=page==='health'?'nutrition':page;
   const {from,to}=getRange(period,custom,profile.timezone);
-  const key=[page,profile.id,from,to,category,search,deleted].join('|');
-  const compareFrom=compareRange.from, compareTo=compareRange.to;
-  const useReport=page!=='profile'&&page!=='history';
-  const needHistory=page==='history'||!!categories[section];
-  const types=page==='history'&&category?[category]:categories[section];
-  const config=useRef({key,types});
-  config.current={key,types};
+  const {from:compareFrom,to:compareTo}=compareRange;
+  const valid=!from||!to||from<=to;
+  const recordId=params.get('id')??'';
+  const typed=categories[page]?.filter(type=>profile.read.includes(type)).join(',')??'';
+  const key=[page,profile.id,from,to,category,search,deleted,typed,recordId].join('|');
+  const dayKey=profile.id+'|'+(page==='home'?today:day)+'|'+page;
+  const weekStart=shiftDay(today,-6);
+  const needsWeek=page==='home'&&!!((from&&from>weekStart)||(to&&to<today));
+  const compDays=from&&to?Math.round((Date.parse(to)-Date.parse(from))/86400000)+1:0;
+  const reporting=(page==='home'||page==='workouts'||page==='analytics')&&compDays>0&&compDays<=31;
+  const manualCompare=(page==='analytics'||page==='body')&&compare;
+  const baselineFrom=manualCompare?compareFrom:reporting&&from?shiftDay(from,-compDays):undefined;
+  const baselineTo=manualCompare?compareTo:reporting&&from?shiftDay(from,-1):undefined;
+  const compareKey=key+'|'+baselineFrom+'|'+baselineTo;
+
   useEffect(()=>{
-    if(page==='profile')return;
-    if(from&&to&&from>to)return;
+    if(profilePage||calendar||!valid)return;
     const controller=new AbortController();
     req.current=controller;
-    const oldKey=config.current.key;
+    setError('');setLoading(true);setLoadingMore(false);
     const filter={profile_id:profile.id,from,to};
-    setError('');setBusy(true);
     async function read() {
-      try {
-        const [stats,data,related]=await Promise.all([
-          useReport?call<Report>('analytics',filter,controller.signal):Promise.resolve(null),
-          needHistory?Promise.all((config.current.types??[undefined]).map(type=>call<HistoryResult>('history',{...filter,type,q:search||undefined,deleted,limit:40},controller.signal))):Promise.resolve([]),
-          page==='analytics'&&compare&&compareFrom&&compareTo&&compareFrom<=compareTo?call<Report>('analytics',{profile_id:profile.id,from:compareFrom,to:compareTo},controller.signal):Promise.resolve(null),
-        ]);
-        if(controller.signal.aborted)return;
-        if(stats)setReport({key:oldKey,data:stats});
-        if(needHistory)setHistory({key:oldKey,rows:data.flatMap(row=>row.records).sort((a,b)=>Date.parse(b.recorded_at)-Date.parse(a.recorded_at)),next:data.length===1?data[0]?.next??null:null});
-        setComparison(related);setSync(stats?.synced_at??new Date().toISOString());
-      } catch(problem){
-        if(controller.signal.aborted)return;
+      const tasks:Promise<unknown>[]=[];
+      if(supportsReport)tasks.push(call<Report>('analytics',filter,controller.signal).then(data=>{
+        if(!controller.signal.aborted){setReport({key,data});setSync(data.synced_at);}
+      }));
+      if(direct&&recordId)tasks.push(call<Saved>('records/get',{profile_id:profile.id,record_id:recordId},controller.signal).then(data=>{
+        if(!controller.signal.aborted)setDetail({key,data});
+      }));
+      const types = page==='history' ? [category||undefined] : typed ? typed.split(',') as Saved['type'][] : [];
+      if(types.length)tasks.push(Promise.all(types.map(type=>call<HistoryResult>('history',{...filter,type,q:page==='history'?search||undefined:undefined,
+        deleted:page==='history'&&deleted,limit:40},controller.signal).then(data=>({...data,type})))).then(pages=>{
+        if(!controller.signal.aborted){setHistory({key,pages});if(!supportsReport)setSync(new Date().toISOString());}
+      }));
+      const results=await Promise.allSettled(tasks);
+      if(controller.signal.aborted)return;
+      const failure=results.find(result=>result.status==='rejected');
+      if(failure?.status==='rejected'){
+        const problem=failure.reason;
         if(problem instanceof ApiError&&problem.status===401&&!isSignedIn())signedOut();
-        else setError(errorText(problem));
-      } finally {if(!controller.signal.aborted)setBusy(false);}
+        else {
+          if(problem instanceof ApiError&&problem.status===403){setReport(undefined);setHistory(undefined);setDetail(undefined);}
+          setError(errorText(problem));
+        }
+      }
+      setLoading(false);
     }
     void read();
     return ()=>controller.abort();
-  },[page,profile.id,from,to,category,search,deleted,compare,compareFrom,compareTo,useReport,needHistory,rev,signedOut]);
+  },[page,profile.id,key,from,to,category,search,deleted,typed,recordId,supportsReport,profilePage,calendar,direct,valid,rev,signedOut]);
+
+  useEffect(()=>{
+    if(!valid||!baselineFrom||!baselineTo||baselineFrom>baselineTo)return;
+    const controller=new AbortController();
+    call<Report>('analytics',{profile_id:profile.id,from:baselineFrom,to:baselineTo},controller.signal).then(data=>{
+      if(!controller.signal.aborted)setComparison({key:compareKey,data});
+    }).catch(()=>{if(!controller.signal.aborted)setComparison(undefined);});
+    return ()=>controller.abort();
+  },[profile.id,rev,valid,baselineFrom,baselineTo,compareKey]);
+
+  useEffect(()=>{
+    if(page!=='home'&&page!=='nutrition')return;
+    const controller=new AbortController();
+    const date=page==='home'?today:day;
+    setDailyError('');
+    const filter={profile_id:profile.id,from:date,to:date};
+    const dayHistory=page==='nutrition'&&profile.read.includes('meal')
+      ?call<HistoryResult>('history',{...filter,type:'meal',limit:100},controller.signal):Promise.resolve({records:[]});
+    Promise.all([call<Report>('daily',{profile_id:profile.id,date},controller.signal),dayHistory]).then(([data,list])=>{
+      if(!controller.signal.aborted)setDaily({key:dayKey,data,rows:list.records});
+    }).catch(problem=>{if(!controller.signal.aborted)setDailyError(errorText(problem));});
+    return ()=>controller.abort();
+  },[page,profile.id,profile.read,dayKey,rev,today,day]);
+
+  useEffect(()=>{
+    if(page!=='home'||!profile.read.includes('workout'))return;
+    const controller=new AbortController();
+    call<HistoryResult>('history',{profile_id:profile.id,type:'workout',from:today,to:shiftDay(today,90),limit:100},controller.signal).then(data=>{
+      if(controller.signal.aborted)return;
+      const next=data.records.filter(row=>row.type==='workout'&&row.data.status==='open'&&Date.parse(row.recorded_at)>Date.now()).sort((a,b)=>descending(b,a))[0]??null;
+      setNext({key:profile.id,data:next});
+    }).catch(()=>{if(!controller.signal.aborted)setNext(undefined);});
+    return ()=>controller.abort();
+  },[page,profile.id,profile.read,today,rev]);
+
+  useEffect(()=>{
+    if(!needsWeek)return;
+    const controller=new AbortController();
+    call<Report>('analytics',{profile_id:profile.id,from:weekStart,to:today},controller.signal).then(result=>{
+      if(!controller.signal.aborted)setWeekCount({key:today,count:result.totals.sessions});
+    }).catch(()=>{if(!controller.signal.aborted)setWeekCount(undefined);});
+    return ()=>controller.abort();
+  },[needsWeek,profile.id,rev,today,weekStart]);
+
+  const visibleReport=valid&&report?.key===key?report.data:null;
+  const visibleHistory=valid&&history?.key===key?history:null;
+  const matchingDay=daily?.key===dayKey?daily:null;
+  const visibleDetail=detail?.key===key?detail.data:null;
+  const related=comparison?.key===compareKey?comparison.data:null;
+  const cursors=visibleHistory?.pages.filter((entry):entry is HistoryPage&{next:Cursor}=>entry.next!==null)??[];
   async function more() {
-    const current=history;
-    if(!current?.next||busy)return;
+    if(!visibleHistory||!cursors.length||loadingMore)return;
     const controller=req.current;
-    setBusy(true);setError('');
+    setLoadingMore(true);
     try {
-      const result=await call<HistoryResult>('history',{profile_id:profile.id,from,to,type:config.current.types?.[0],q:search||undefined,deleted,...current.next,limit:40},controller?.signal);
-      if(controller?.signal.aborted||current.key!==config.current.key)return;
-      setHistory({key:current.key,rows:[...new Map([...current.rows,...result.records].map(row=>[row.id,row])).values()],next:result.next});
+      const pages=await Promise.all(cursors.map(({type,next})=>call<HistoryResult>('history',{profile_id:profile.id,from,to,type,q:page==='history'?search||undefined:undefined,
+        deleted:page==='history'&&deleted,limit:40,...next},controller?.signal).then(data=>({...data,type}))));
+      if(controller?.signal.aborted)return;
+      setHistory(current=>current?.key===key?{key,pages:current.pages.map(entry=>{
+        const update=pages.find(candidate=>candidate.type===entry.type);
+        return update?{...update,records:[...new Map([...entry.records,...update.records].map(row=>[row.id,row])).values()]}:entry;
+      })}:current);
     } catch(problem){if(!controller?.signal.aborted)setError(errorText(problem));}
-    finally{if(!controller?.signal.aborted)setBusy(false);}
+    finally{if(!controller?.signal.aborted)setLoadingMore(false);}
   }
-  const visibleReport=report?.key===key?report.data:null;
-  const visibleHistory=history?.key===key?history:null;
-  const periodLabel=formatRange({from,to});
-  const listSection=visibleHistory&&<section className="panel stack">
-    <h2>{page==='workouts'?'Записанные тренировки':page==='history'&&deleted?'Корзина':'Записи'}</h2>
-    <Records key={page+':'+deleted} profile={profile} rows={visibleHistory.rows} changed={refresh} onMore={visibleHistory.next&&!busy?()=>void more():undefined} editable/>
-  </section>;
-  const title=page==='home'?'Обзор здоровья':page==='workouts'?'Тренировки':page==='analytics'?'Общая аналитика':page==='history'?'История записей':page==='profile'?'Профиль и настройки':health.find(([id])=>id===section)?.[1];
+
   return <main id="fit-panel" tabIndex={-1} className="app-content cf-content">
     <header className="cf-heading">
-      <div><h1>{title}</h1><p>{profile.name} <span>·</span> {profile.own?'Мой профиль':'Доступ по приглашению'}</p></div>
-      {page!=='profile'&&<div className="row cf-wrap">
-        {sync&&<span className="cf-sync"><span className="signal"/> {stampLabel(sync,profile.timezone)}</span>}
-        <button className="btn cf-sync-btn" aria-label="Обновить записи" disabled={busy} onClick={refresh}><RefreshCw size={17}/></button>
+      <div><h1>{titles[page]}</h1>{page!=='home'&&<p>{profile.name} <span>·</span> {profile.own?'Мой профиль':'Доступ по приглашению'}</p>}</div>
+      {!profilePage&&<div className="row cf-wrap">
+        {sync&&!calendar&&<span className="cf-sync" title="Последняя успешная синхронизация"><span className="signal"/> {stampLabel(sync,profile.timezone)}</span>}
+        <button className="btn cf-sync-btn" aria-label="Обновить записи" disabled={loading} onClick={refresh}><RefreshCw size={17}/></button>
+        {(page==='home'||page==='history')&&!deleted&&profile.write.length>0&&<button type="button" className="btn primary" aria-expanded={quick} onClick={()=>setQuick(!quick)}><Plus size={17}/> Запись</button>}
       </div>}
     </header>
-    {(page==='home'||page==='history'&&!deleted)&&<QuickEntry key={profile.id} profile={profile} refresh={refresh}/>}
-    {page==='profile'?<Suspense fallback={<div className="panel" role="status">Загрузка настроек…</div>}><CloudSettings key={profile.id} profile={profile} settings={settings} refresh={refresh} exit={exit}/></Suspense>:<>
-      {isHealth&&<nav aria-label="Разделы здоровья" className="cf-sections">{health.map(([id,label])=><a key={id} href={'#'+id} aria-current={section===id?'page':undefined}>{label}</a>)}</nav>}
+    {profilePage&&<nav aria-label="Разделы здоровья" className="cf-sections">{health.map(([id,label,Icon])=><a key={id} href={'#'+id}><Icon size={16}/>{label}</a>)}</nav>}
+    {quick&&(page==='home'||page==='history')&&!deleted&&<QuickEntry key={profile.id} profile={profile} refresh={refresh}/>}
+    {profilePage?<CloudSettings key={profile.id} profile={profile} settings={settings} changeTheme={onPreferences} refresh={refresh} exit={exit}/>:
+    calendar?<CloudCalendar profile={profile} requested={params.get('date')} rev={rev} refresh={refresh}/>:
+    direct?<>{error&&<p className="cf-alert" role="alert">{error}</p>}{visibleDetail?<WorkoutDetail row={visibleDetail} profile={profile} changed={refresh}/>:loading?<Skeleton/>:!recordId?<Empty>Тренировка недоступна.</Empty>:null}</>:<>
+      {isHealth&&<nav aria-label="Разделы здоровья" className="cf-sections">{health.map(([id,label,Icon])=><a key={id} href={'#'+id} aria-current={page===id?'page':undefined}><Icon size={16}/>{label}</a>)}</nav>}
       <div className="panel cf-period">
         <label className="field">Период<select aria-describedby="fit-period-dates" value={period} onChange={event=>setPeriod(event.target.value as Period)}>{periods.map(([id,text])=><option key={id} value={id}>{text}</option>)}</select></label>
-        <small id="fit-period-dates" className="cf-period-dates">{periodLabel}</small>
-        {period==='today'&&<button type="button" className="btn" onClick={()=>setPeriod('week')}>Последние 7 дней</button>}
+        <small id="fit-period-dates" className="cf-period-dates">{formatRange({from,to})}</small>
         {period==='custom'&&<><label className="field">С даты<input type="date" value={custom.from??''} onChange={event=>setCustom({...custom,from:event.target.value||undefined})}/></label>
           <label className="field">По дату<input type="date" value={custom.to??''} onChange={event=>setCustom({...custom,to:event.target.value||undefined})}/></label></>}
-        {page==='analytics'&&<label className="field cf-check"><input type="checkbox" checked={compare} onChange={event=>setCompare(event.target.checked)}/> Сравнить периоды</label>}
-        {compare&&page==='analytics'&&<>
+        {(page==='analytics'||page==='body')&&<label className="field cf-check"><input type="checkbox" checked={compare} onChange={event=>setCompare(event.target.checked)}/> Сравнить свои даты</label>}
+        {manualCompare&&<>
           <label className="field">Сравнить с<input type="date" value={compareFrom??''} onChange={event=>setCompareRange({...compareRange,from:event.target.value||undefined})}/></label>
-          <label className="field">По дату<input type="date" value={compareTo??''} onChange={event=>setCompareRange({...compareRange,to:event.target.value||undefined})}/></label>
+          <label className="field">По дату сравнения<input type="date" value={compareTo??''} onChange={event=>setCompareRange({...compareRange,to:event.target.value||undefined})}/></label>
         </>}
       </div>
-      {from&&to&&from>to&&<p className="cf-alert" role="alert">Начальная дата позже конечной.</p>}
-      {compare&&compareFrom&&compareTo&&compareFrom>compareTo&&page==='analytics'&&<p className="cf-alert" role="alert">Проверьте даты сравнения.</p>}
+      {!valid&&<p className="cf-alert" role="alert">Начальная дата позже конечной.</p>}
+      {manualCompare&&compareFrom&&compareTo&&compareFrom>compareTo&&<p className="cf-alert" role="alert">Проверьте даты сравнения.</p>}
       {page==='history'&&<form className="panel cf-period" onSubmit={event=>{event.preventDefault();setSearch(query.trim());}}>
         <label className="field">Категория<select value={category} onChange={event=>setCategory(event.target.value as Saved['type']|'')}><option value="">Все</option>{Object.entries(labels).filter(([type])=>profile.read.includes(type)).map(([type,label])=><option key={type} value={type}>{label}</option>)}</select></label>
         <label className="field">Поиск<input type="search" value={query} maxLength={200} onChange={event=>{setQuery(event.target.value);if(!event.target.value)setSearch('');}}/></label><button className="btn">Найти</button>
         {profile.own&&<label className="field cf-check"><input type="checkbox" checked={deleted} onChange={event=>setDeleted(event.target.checked)}/> Корзина</label>}
       </form>}
-      {error&&<div className="panel row between cf-wrap" role="alert"><span>{error}</span><button className="btn" onClick={refresh}>Повторить</button></div>}
-      {busy&&!visibleReport&&!visibleHistory&&<p className="panel cf-status" role="status">Загрузка записей…</p>}
-      {page==='workouts'&&listSection}
+      {(error||dailyError)&&<div className="panel row between cf-wrap" role="alert"><span>{error||dailyError}</span><button className="btn" onClick={refresh}>Повторить</button></div>}
+      {loading&&!visibleReport&&!visibleHistory&&<Skeleton/>}
       {visibleReport&&(
-        page==='home'?<Overview report={visibleReport} profile={profile} changed={refresh} periodLabel={periodLabel}/>:
-        page==='workouts'?<Training report={visibleReport}/>:
-        page==='analytics'?<General report={visibleReport} comparison={compare?comparison:null}/>:
-        isHealth?<Health report={visibleReport} section={section}/>:null)}
-      {page!=='workouts'&&listSection}
+        page==='home'?<Overview report={visibleReport} profile={profile} changed={refresh} periodLabel={formatRange({from,to})}
+          today={matchingDay?.data??null} next={next?.key===profile.id?next.data:null} previous={related} weekStart={weekStart}
+          weekCount={needsWeek&&weekCount?.key===today?weekCount.count:null}/>:
+        page==='workouts'||page==='exercise'?<Training report={visibleReport} profile={profile} previous={related} exercise={page==='exercise'?params.get('key')??undefined:undefined}/>:
+        page==='analytics'?<General report={visibleReport} comparison={related} profile={profile}/>:
+        isHealth?<Health report={visibleReport} comparison={related} section={page} dayReport={matchingDay?.data??null} dayRows={matchingDay?.rows??[]} day={day} setDay={setDay} profile={profile} changed={refresh}/>:null)}
+      {page==='body'&&profile.own&&<ProgressPhotos profile={profile}/>}
+      {visibleHistory&&<section className="panel stack">
+        <div className="row between cf-wrap"><h2>{page==='workouts'?'История тренировок':page==='history'&&deleted?'Корзина':'Записи за период'}</h2>
+          {page==='workouts'&&profile.own&&<a className="btn" href="?local=1#live">Локальный LIVE</a>}</div>
+        <Records key={page+':'+deleted} profile={profile} rows={visibleHistory.pages.flatMap(entry=>entry.records).sort(descending)} changed={refresh}
+          onMore={cursors.length&&!loadingMore?()=>void more():undefined} editable create={!deleted}
+          allowed={page==='history'?undefined:categories[page]}/>
+      </section>}
     </>}
   </main>;
 }
+
 export function CloudApp({applyUpdate}:{applyUpdate:(()=>void)|null}) {
   const [signed,setSigned]=useState(isSignedIn);
-  const [page,setPage]=useState(route);
+  const [url,setUrl]=useState(()=>location.hash);
+  const page=route(url);
+  const params=new URLSearchParams(url.split('?')[1]);
   const [profiles,setProfiles]=useState<CloudProfile[]>([]);
   const [active,setActive]=useState('');
   const [rev,setRev]=useState(0);
   const [error,setError]=useState('');
   const [online,setOnline]=useState(navigator.onLine);
-  const settings=useSettings();
+  const [updateNotice,setUpdateNotice]=useState('');
+  const [preferences,setPreferences]=useState<{profile:string;settings:ProfileSettings}>();
+  const mine=profiles.find(row=>row.own);
+  const profile=(online?profiles.find(row=>row.id===active):undefined)??mine;
+  const settings=profile?(preferences?.profile===profile.id?preferences.settings:profilePreferences(profile.id)):defaultSettings;
   useTheme(settings);
   const refresh=useCallback(()=>setRev(value=>value+1),[]);
-  const expired=useCallback(()=>{setSigned(false);setProfiles([]);setActive('');},[]);
+  const expired=useCallback(()=>{setSigned(false);setProfiles([]);setActive('');setPreferences(undefined);},[]);
   const exit=useCallback(()=>{void signOut();expired();},[expired]);
   useEffect(()=>{
     recoverEmailSession();
-    const changed=()=>{setPage(route());window.scrollTo(0,0);};
-    const network=()=>{setOnline(navigator.onLine);if(navigator.onLine)refresh();};
+    const changed=()=>{setUrl(location.hash);window.scrollTo(0,0);};
+    const network=()=>{setOnline(navigator.onLine);if(navigator.onLine)refresh();else setProfiles(rows=>rows.filter(row=>row.own));};
     const visible=()=>{if(document.visibilityState==='visible'&&navigator.onLine)refresh();};
     window.addEventListener('hashchange',changed);
     window.addEventListener('online',network);window.addEventListener('offline',network);
     document.addEventListener('visibilitychange',visible);
-    const timer=window.setInterval(visible,60_000);
+    const timer=signed?window.setInterval(visible,30_000):undefined;
     return ()=>{window.removeEventListener('hashchange',changed);window.removeEventListener('online',network);window.removeEventListener('offline',network);document.removeEventListener('visibilitychange',visible);window.clearInterval(timer);};
-  },[refresh]);
+  },[refresh,signed]);
   useEffect(()=>{
-    if(!signed)return;
-    const ctrl=new AbortController();
-    call<CloudProfile[]>('profiles/list',{},ctrl.signal).then(result=>{
-      if(ctrl.signal.aborted)return;setProfiles(result);setError('');
+    if(!signed||!online)return;
+    const controller=new AbortController();
+    call<CloudProfile[]>('profiles/list',{},controller.signal).then(result=>{
+      if(controller.signal.aborted)return;
+      setProfiles(current=>JSON.stringify(current)===JSON.stringify(result)?current:result);
+      setError('');
     }).catch(problem=>{
-      if(ctrl.signal.aborted)return;
+      if(controller.signal.aborted)return;
       if(problem instanceof ApiError&&problem.status===401&&!isSignedIn())expired();
-      else {setError(errorText(problem));if(problem instanceof ApiError&&(problem.status===403||problem.status===401))setProfiles([]);}
+      else {
+        setError(errorText(problem));
+        setProfiles(rows=>problem instanceof ApiError&&(problem.status===403||problem.status===401)?[]:rows.filter(row=>row.own));
+      }
     });
-    return ()=>ctrl.abort();
-  },[signed,rev,expired]);
+    return ()=>controller.abort();
+  },[signed,online,rev,expired]);
   if(!signed)return <Auth signed={()=>{setSigned(true);refresh();}}/>;
-  const mine=profiles.find(row=>row.own);
   const authorization=new URLSearchParams(location.search).get('authorize');
   if(authorization&&mine)return <CloudConsent id={authorization} account={mine.name} exit={exit}/>;
-  const profile=profiles.find(row=>row.id===active)??mine;
-  const activeTab=health.some(([id])=>id===page)?'health':page;
+  const desktopTab=page==='exercise'||page==='workout'?'workouts':page==='water'||page==='sleep'?'recovery':page;
+  const mobileTab=desktopTab==='body'||desktopTab==='recovery'?'profile':desktopTab;
+  function changeTheme(patch:Partial<ProfileSettings>) {
+    if(!profile)return;
+    const next={...settings,...patch};
+    savePreferences(profile.id,next);
+    setPreferences({profile:profile.id,settings:next});
+  }
   return <div className="app-shell cf-app">
+    <a className="skip-link" href="#fit-panel" onClick={event=>{event.preventDefault();document.getElementById('fit-panel')?.focus();}}>К содержанию</a>
     <aside className="sidebar cf-sidebar"><a href="#home" aria-label="MAKAK FIT"><Brand/></a>
-      <Navigation active={activeTab} className="side-nav" label="Разделы"/>
-      <a className={'nav-link'+(page==='history'?' current':'')} href="#history" aria-current={page==='history'?'page':undefined}><History size={19}/> История записей</a>
+      <Navigation items={desktop} active={desktopTab} className="side-nav" label="Разделы"/>
       <div className="side-footer"><span className="signal"/> MAKAK FIT {APP_VERSION}</div>
     </aside>
     <div className="workspace">
       <header className="topbar cf-topbar">
         <a href="#home" className="cf-mobile-brand"><Brand/></a>
-        <a href="#history" className="cf-history-top btn"><History size={17}/><span>История</span></a>
-        <div className="row cf-wrap cf-profile-control">
+        <div className="row cf-top-links"><a href="#calendar" className="btn" aria-label="Календарь"><CalendarDays size={18}/></a>
+          <a href="#history" className="btn" aria-label="История записей"><History size={18}/></a></div>
+        <div className="row cf-profile-control">
           {profile&&<label className="field"><span className="cf-sr">Активный профиль</span><select aria-label="Активный профиль" value={profile.id} onChange={event=>setActive(event.target.value)}>{profiles.map(row=><option key={row.id} value={row.id}>{row.name}</option>)}</select></label>}
           <a className="top-avatar" href="#profile" aria-label="Настройки профиля"><img alt="" src={art('emblem')}/></a>
         </div>
@@ -242,11 +372,17 @@ export function CloudApp({applyUpdate}:{applyUpdate:(()=>void)|null}) {
       {(!online||error||applyUpdate)&&<div className="cf-banner row cf-wrap" role="status">
         {!online&&<span>Соединение потеряно. При подключении записи обновятся.</span>}
         {error&&<><span>{error}</span><button className="btn" onClick={refresh}>Повторить</button></>}
-        {applyUpdate&&<button className="btn" onClick={()=>{if(!document.querySelector('.cf-editor')||window.confirm('Перезагрузить приложение? Несохранённые поля будут закрыты.'))applyUpdate();}}>Обновить приложение</button>}
+        {applyUpdate&&<button className="btn" onClick={()=>{
+          if(document.querySelector('.cf-editor')){setUpdateNotice('Сохраните или закройте открытую форму перед обновлением.');return;}
+          setUpdateNotice('');applyUpdate();
+        }}>Обновить приложение</button>}
+        {applyUpdate&&updateNotice&&<span>{updateNotice}</span>}
       </div>}
-      {profile?<RouteBoundary resetKey={profile.id+page} home={()=>{location.hash='home';}}><FitContent page={page} profile={profile} key={profile.id+':'+(page==='history'?'history':'overview')} rev={rev} refresh={refresh} exit={exit} signedOut={expired}/></RouteBoundary>
-      :<div className="app-content">{error?<><Empty>Профили недоступны.</Empty><button className="btn" onClick={exit}>Выйти</button></>:<p role="status">Загрузка профилей…</p>}</div>}
+      {profile?<RouteBoundary resetKey={profile.id+url} home={()=>{location.hash='home';}}>
+        <Suspense fallback={<div className="app-content"><Skeleton label="Загрузка раздела"/></div>}><FitContent page={page} params={params} profile={profile}
+          key={JSON.stringify([profile.id,profile.own,profile.read,profile.write])} rev={rev} refresh={refresh} exit={exit} signedOut={expired} settings={settings} onPreferences={changeTheme}/></Suspense>
+      </RouteBoundary>:<div className="app-content">{error?<><Empty>Профили недоступны.</Empty><button className="btn" onClick={exit}>Выйти</button></>:<Skeleton label="Загрузка профилей"/>}</div>}
     </div>
-    <Navigation active={activeTab} className="bottom-nav cf-bottom" label="Быстрая навигация"/>
+    <Navigation items={mobile} active={mobileTab} className="bottom-nav cf-bottom" label="Быстрая навигация"/>
   </div>;
 }

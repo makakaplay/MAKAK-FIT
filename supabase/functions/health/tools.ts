@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import {
-  analyticsFilter, append, batch, confidence, day, exportFilter, filter, finish, instant,
-  payloads, recordRef, records, remove, update, uuid, type DataType,
+  analyticsFilter, append, batch, confidence, day, exerciseFilter, exportFilter, filter, finish, instant,
+  patch, payloads, recordRef, records, remove, update, uuid, type DataType,
 } from './schema.ts';
 
 const input = (type: DataType) => z.strictObject({
@@ -15,6 +15,7 @@ export const toolset = {
   get_daily_summary: { path: 'daily', schema: z.strictObject({ profile_id: uuid, date: day.optional() }), description: 'Read one local calendar day. When omitted, use the profile local day.', read: true },
   get_health_history: { path: 'history', schema: filter, description: 'Read paginated history. Filter by date, type or q. Reuse next.before and next.before_id to continue.', read: true },
   get_analytics: { path: 'analytics', schema: analyticsFilter, description: 'Read computed trends and summaries for an inclusive local date interval. Correlation is descriptive.', read: true },
+  get_exercise_analytics: { path: 'analytics/exercise', schema: exerciseFilter, description: 'Read exercise history grouped by equipment and measurement mode. Use the exercise_id from a recorded workout.', read: true },
   get_record: { path: 'records/get', schema: recordRef, description: 'Verify a saved record and obtain its current revision.', read: true },
   log_weight: { path: 'log/body_weight', schema: input('body_weight'), description: 'Save a weigh-in in kilograms.', read: false },
   log_measurement: { path: 'log/measurement', schema: input('measurement'), description: 'Save a height, circumference or custom measurement.', read: false },
@@ -28,6 +29,7 @@ export const toolset = {
   log_activity: { path: 'log/activity', schema: input('activity'), description: 'Save steps, distance, active time or estimated energy expenditure and its source.', read: false },
   batch_log: { path: 'records/batch', schema: batch, description: 'Save mixed record types atomically to one explicitly identified profile. Supply one stable idempotency key per record.', read: false },
   update_record: { path: 'records/update', schema: update, description: 'Replace a record with its corrected full values. Use the existing record type and current revision.', read: false },
+  patch_record: { path: 'records/patch', schema: patch, description: 'Correct specified fields of your own record. Reuse the initial revision, values and idempotency key on retry. Omit untouched fields. Use null to clear an optional data field.', read: false },
   delete_record: { path: 'records/delete', schema: remove, description: 'Move a record to trash only after the owner has explicitly confirmed the target. Supply confirm=true and current revision.', read: false, destructive: true },
   restore_record: { path: 'records/restore', schema: remove, description: 'Restore a record from trash with its current revision and owner confirmation.', read: false },
   export_data: { path: 'export', schema: exportFilter, description: 'Export authorized profile records as JSON, CSV or ZIP. On MCP CSV and ZIP are base64 attachments.', read: true },

@@ -101,6 +101,22 @@ export async function call<T>(path: string, body: object = {}, signal?: AbortSig
   return decoded.data as T;
 }
 export const errorText = (error: unknown) => error instanceof ApiError ? error.message : 'Соединение прервано. Проверьте интернет и повторите.';
+
+export async function storageRequest(path: string, init: RequestInit = {}) {
+  const request = async (force: boolean) => {
+    const headers = new Headers(init.headers);
+    headers.set('apikey',publishable);
+    headers.set('Authorization','Bearer '+await access(force));
+    const timeout=AbortSignal.timeout(25000);
+    return fetch(supabase+'/storage/v1/'+path,{...init,headers,cache:'no-store',
+      signal:init.signal?AbortSignal.any([init.signal,timeout]):timeout});
+  };
+  let response=await request(false);
+  if(response.status===401&&session)response=await request(true);
+  if(!response.ok)throw new ApiError(response.status,'PHOTO_STORAGE_UNAVAILABLE','Хранилище фотографий недоступно.');
+  return response;
+}
+
 export function download(blob: Blob, name: string) {
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');

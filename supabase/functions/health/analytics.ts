@@ -33,19 +33,28 @@ const clockSpread = (values: number[]) => {
 export function workoutStats(workout: Workout) {
   const movements = workout.data.exercises.map(exercise => {
     const sets = exercise.sets.filter(set => set.kind !== 'warmup');
+    const reps = exercise.mode==='time'||exercise.mode==='distance'?[]:finite(sets.map(set=>set.reps));
     const volumes = finite(sets.map(set => {
       const weight = exercise.mode === 'load' ? set.load_kg : exercise.mode === 'added_load' ? set.extra_kg : undefined;
       return weight !== undefined && set.reps !== undefined ? weight * set.reps : null;
     }));
     const loads = finite(sets.map(set => exercise.mode === 'load' ? set.load_kg : exercise.mode === 'added_load' ? set.extra_kg : null));
+    const load_by_reps: Record<number, number> = {};
+    for (const set of sets) {
+      const weight = exercise.mode === 'load' ? set.load_kg : exercise.mode === 'added_load' ? set.extra_kg : undefined;
+      if (set.reps !== undefined && weight !== undefined) load_by_reps[set.reps] = Math.max(load_by_reps[set.reps] ?? 0, weight);
+    }
     const e1rm = exercise.mode === 'load' ? max(finite(sets.map(set => set.load_kg && set.reps && set.reps <= 10
       ? set.reps === 1 ? set.load_kg : set.load_kg * (1 + set.reps / 30) : null))) : null;
     return {
       key: JSON.stringify([exercise.exercise_id, exercise.equipment, exercise.mode, exercise.name.toLocaleLowerCase('ru')]),
-      name: exercise.name, equipment: exercise.equipment, mode: exercise.mode, muscles: exercise.muscles,
-      load: max(loads), best_reps: max(finite(sets.map(set => set.reps))),
+      exercise_id: exercise.exercise_id, name: exercise.name, equipment: exercise.equipment, mode: exercise.mode,
+      muscles: exercise.muscles, secondary_muscles: exercise.secondary_muscles,
+      load: max(loads), best_reps: max(reps),
       max_seconds: max(finite(sets.map(set => set.seconds))), max_distance: max(finite(sets.map(set => set.distance_m))),
-      e1rm: rounded(e1rm), volume: total(volumes), sets: sets.length, reps: total(finite(sets.map(set => set.reps))),
+      e1rm: rounded(e1rm), volume: total(volumes), sets: sets.length, reps: total(reps), load_by_reps,
+      assistance: max(finite(sets.map(set => set.assistance_kg))), mean_rpe: rounded(mean(finite(sets.map(set => set.rpe)))),
+      mean_rir: rounded(mean(finite(sets.map(set => set.rir)))),
       mean_rest: rounded(mean(finite(sets.map(set => set.rest_seconds)))),
     };
   });
@@ -71,6 +80,28 @@ export function sleepMinimum(age: number | null) {
   return age < 13 ? 540 : age < 18 ? 480 : age >= 65 ? 420 : 420;
 }
 
+export function workoutRecords(workouts: ReturnType<typeof workoutStats>[], zone: string, from?: string, to?: string) {
+  const best = new Map<string, number>();
+  const recent = [] as { date: string; key: string; name: string; value: number; unit: string; workout_id: string }[];
+  for (const workout of [...workouts].sort((a,b)=>Date.parse(a.at)-Date.parse(b.at)||a.id.localeCompare(b.id))) {
+    const date=dayIn(workout.at,zone);
+    if(to&&date>to)continue;
+    for (const item of workout.movements) {
+      const metric = item.mode==='load'||item.mode==='added_load'?[item.load,'кг'] as const
+        :item.mode==='bodyweight'?[item.best_reps,'повт.'] as const
+        :item.mode==='time'?[item.max_seconds,'с'] as const
+        :item.mode==='distance'?[item.max_distance,'м'] as const:null;
+      if(!metric||metric[0]===null)continue;
+      const [value,unit]=metric, previous=best.get(item.key);
+      if(previous===undefined||value>previous){
+        best.set(item.key,value);
+        if(previous!==undefined&&(!from||date>=from))recent.push({date,key:item.key,name:item.name,value,unit,workout_id:workout.id});
+      }
+    }
+  }
+  return recent.reverse();
+}
+
 export function analyze(rows: Saved[], zone: string, from?: string, to?: string, age: number | null = null) {
   const groups = new Map<string, Saved[]>();
   const all = rows.filter(row => !row.deleted_at);
@@ -84,11 +115,21 @@ export function analyze(rows: Saved[], zone: string, from?: string, to?: string,
   const workouts = [] as ReturnType<typeof workoutStats>[];
   const byExercise = new Map<string, ({ workout_id: string; date: string } & ReturnType<typeof workoutStats>['movements'][number])[]>();
   const muscles = new Map<string, number>();
+  const foods = new Map<string,{name:string;count:number}>();
+  const mealsByType=new Map<string,number>();
   const waterByHour = Array.from({ length: 24 }, () => null as number | null);
   const series = [...groups.entries()].sort(([a],[b]) => a.localeCompare(b)).map(([date, entries]) => {
     const newest = [...entries].sort((a,b) => Date.parse(b.recorded_at) - Date.parse(a.recorded_at));
     const sleep = entries.filter(row => row.type === 'sleep');
     const nutrition = entries.filter(row => row.type === 'meal');
+    for(const entry of nutrition) {
+      const key=entry.data.name.trim().toLocaleLowerCase('ru');
+      const value=foods.get(key)??{name:entry.data.name,count:0};
+      value.count++;
+      foods.set(key,value);
+      const meal=entry.data.meal?.trim()||'Без указания приёма';
+      mealsByType.set(meal,(mealsByType.get(meal)??0)+1);
+    }
     const liquids = entries.filter(row => row.type === 'water');
     const recovery = entries.filter(row => row.type === 'recovery');
     const movement = entries.filter(row => row.type === 'activity');
@@ -121,6 +162,10 @@ export function analyze(rows: Saved[], zone: string, from?: string, to?: string,
       fatigue: mean(finite(recovery.map(row => row.data.fatigue))), readiness: mean(finite(recovery.map(row => row.data.readiness))),
       mood: mean(finite(recovery.map(row => row.data.mood))), hrv: mean(finite(recovery.map(row => row.data.hrv_ms))),
       pulse: mean(finite(recovery.map(row => row.data.resting_bpm))),
+      soreness: mean(finite(recovery.map(row => row.data.soreness))), stress: mean(finite(recovery.map(row => row.data.stress))),
+      sleep_quality: mean(finite(sleep.map(row => row.data.quality))),
+      fiber: total(finite(nutrition.map(row => row.data.fiber))), sugar: total(finite(nutrition.map(row => row.data.sugar))),
+      full_meals: nutrition.filter(row=>[row.data.kcal,row.data.protein,row.data.fat,row.data.carbs].every(value=>value!==undefined)).length,
       steps: total(finite(movement.map(row => row.data.steps))), active_minutes: total(finite(movement.map(row => row.data.active_minutes))),
       sessions: sessions.length, volume: total(finite(sessions.map(session => session.volume))),
       best_e1rm: max(finite(sessions.flatMap(session => session.movements.map(exercise => exercise.e1rm)))),
@@ -147,7 +192,7 @@ export function analyze(rows: Saved[], zone: string, from?: string, to?: string,
     for (const point of points) if (point.e1rm !== null) byDate.set(point.date, Math.max(byDate.get(point.date) ?? 0, point.e1rm));
     const best = max(finite(points.map(point => point.load)));
     return {
-      key: points[0].key, name: points[0].name, mode: points[0].mode, equipment: points[0].equipment, points,
+      key: points[0].key, exercise_id: points[0].exercise_id, name: points[0].name, mode: points[0].mode, equipment: points[0].equipment, points,
       best_load: best, personal_record: best === null ? null : points.find(point => point.load === best)?.date,
       best_e1rm: max(finite(points.map(point => point.e1rm))),
       change: points[0].load !== null && points.at(-1)!.load !== null && points.length > 1 ? rounded(points.at(-1)!.load! - points[0].load) : null,
@@ -165,6 +210,9 @@ export function analyze(rows: Saved[], zone: string, from?: string, to?: string,
     from: first ?? null, to: last ?? null, series, workouts, exercises, measurements: metrics,
     muscles: [...muscles.entries()].sort((a,b) => b[1] - a[1]).map(([muscle, sets]) => ({ muscle, sets: rounded(sets) })),
     water_by_hour: waterByHour, missing_days: calendarDays === null ? null : calendarDays - series.length, recorded_days: series.length,
+    nutrition: { foods: [...foods.values()].sort((a,b)=>b.count-a.count||a.name.localeCompare(b.name)).slice(0,12),
+      meal_types:[...mealsByType].map(([name,count])=>({name,count})).sort((a,b)=>b.count-a.count) },
+    personal_records:workoutRecords(workouts,zone,from,to),
     averages: { kcal: average('kcal'), protein: average('protein'), fat: average('fat'), carbs: average('carbs'), water: average('water'), sleep: average('sleep'), meals: average('meals') },
     totals: { kcal: metric('kcal'), protein: metric('protein'), fat: metric('fat'), carbs: metric('carbs'), water: metric('water'), steps: metric('steps'), active_minutes: metric('active_minutes'),
       sessions: workouts.length, volume: total(finite(workouts.map(row => row.volume))), sets: workouts.reduce((count,row) => count + row.sets,0),
