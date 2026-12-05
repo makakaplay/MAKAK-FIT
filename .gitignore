@@ -10,3 +10,5 @@ test-results/
 *.mobileprovision
 .env*
 .DS_Store
+
+.test-classic/

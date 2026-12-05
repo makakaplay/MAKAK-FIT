@@ -1,0 +1,6 @@
+{
+  "imports": {
+    "zod": "npm:zod@4.1.13",
+    "fflate": "npm:fflate@0.8.2"
+  }
+}

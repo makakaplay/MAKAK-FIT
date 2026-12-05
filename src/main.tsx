@@ -11,6 +11,8 @@ import { Reminders, useNativeRestNotification } from './reminders';
 import { RouteBoundary } from './RouteBoundary';
 import { useRouteMotion } from './uiMotion';
 import { APP_VERSION } from './version';
+import { classicInterface } from './cloud/visibility';
+const CloudApp = lazy(() => import('./cloud/CloudApp').then(module => ({ default: module.CloudApp })));
 
 const Workouts = lazy(() => import('./workouts/Workouts').then(module => ({ default: module.Workouts })));
 const Journals = lazy(() => import('./journals/Journals').then(module => ({ default: module.Journals })));
@@ -184,4 +186,8 @@ function App() {
 }
 
 const root = document.getElementById('root');
-if (root) createRoot(root).render(<App/>);
+function CloudEntry() {
+  const applyUpdate = useRefresh();
+  return <Suspense fallback={<Loading/>}><CloudApp applyUpdate={applyUpdate}/></Suspense>;
+}
+if (root) createRoot(root).render(classicInterface || Capacitor.isNativePlatform() ? <App/> : <CloudEntry/>);

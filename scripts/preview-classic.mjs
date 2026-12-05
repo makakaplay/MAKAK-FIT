@@ -1,0 +1,12 @@
+import { spawn, spawnSync } from 'node:child_process';
+const env = { ...process.env, VITE_MAKAK_FIT_CLASSIC: 'true' };
+const directory = '.test-classic';
+const vite = 'node_modules/vite/bin/vite.js';
+const options = { env, stdio: 'inherit' };
+const build = spawnSync(process.execPath, [vite,'build','--configLoader','runner','--outDir',directory],options);
+if (build.status !== 0) process.exit(build.status ?? 1);
+const sw = spawnSync(process.execPath,['scripts/service-worker.mjs',directory],options);
+if (sw.status !== 0) process.exit(sw.status ?? 1);
+const server = spawn(process.execPath,[vite,'preview','--configLoader','runner','--outDir',directory,'--host','127.0.0.1','--port','4173','--strictPort'],options);
+for (const signal of ['SIGINT','SIGTERM']) process.on(signal,()=>server.kill(signal));
+server.on('exit',code=>process.exit(code ?? 0));

@@ -54,6 +54,7 @@ jobs:
         with:
           path: dist
   android:
+    if: github.event_name == 'workflow_dispatch' && (inputs.publish_test_release || inputs.publish_release)
     runs-on: ubuntu-latest
     needs: web
     steps:
@@ -84,7 +85,7 @@ jobs:
   pages:
     if: >-
       always() && github.ref == 'refs/heads/main' && needs.web.result == 'success' &&
-      needs.android.result == 'success' && (github.event_name == 'push' ||
+      (github.event_name == 'push' ||
       (inputs.publish_release && needs.signed-android.result == 'success'))
     runs-on: ubuntu-latest
     needs: [web, android, signed-android]

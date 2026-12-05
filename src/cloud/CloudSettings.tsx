@@ -1,0 +1,142 @@
+import { useEffect, useState, type FormEvent } from 'react';
+import { Check, Copy, Download, KeyRound, Link2, Upload } from 'lucide-react';
+import { ThemeOptions, updateSettings, type Settings } from '../profile';
+import { apiUrl, call, download, errorText, type CloudProfile } from './client';
+import { browserRecords, fromFile, upload } from './import';
+import { labels } from './presentation';
+import type { Input } from '../../supabase/functions/health/schema';
+
+type Type = Input['type'];
+type Grant = {type:Type;read:boolean;write:boolean};
+type Pair = {pair_id:string;recipient:string|null;partner_name:string;issuer:boolean;confirmed:boolean;permissions:Grant[]};
+type Token = {id:string;label:string;can_write:boolean;expires_at:string};
+
+export function CloudSettings({profile,settings,refresh,exit}:{profile:CloudProfile;settings:Settings;refresh:()=>void;exit:()=>void}) {
+  const [message,setMessage] = useState('');
+  const [error,setError] = useState('');
+  const [busy,setBusy] = useState(false);
+  const [pair,setPair] = useState<Pair|null>(null);
+  const [permissions,setPermissions] = useState<Grant[]>([]);
+  const [invitation,setInvitation] = useState('');
+  const [code,setCode] = useState('');
+  const [tokens,setTokens] = useState<Token[]>([]);
+  const [secret,setSecret] = useState('');
+  const [type,setType] = useState<Type|''>('');
+  const [keyName,setKeyName] = useState('ChatGPT');
+  const [write,setWrite] = useState(true);
+  const [file,setFile] = useState<File|null>(null);
+  const [pending,setPending] = useState<{records:Input[];skipped:number;label:string}|null>(null);
+  const [progress,setProgress] = useState('');
+  const [pairRead,setPairRead] = useState(0);
+  useEffect(()=>{
+    if (!profile.own) return;
+    let live=true;
+    Promise.all([call<Pair|null>('pair/status'),call<Token[]>('tokens')]).then(([data,keys])=>{
+      if(!live)return; setPair(data);setPermissions(data?.permissions??[]);setTokens(keys);
+    }).catch(problem=>{if(live)setError(errorText(problem));});
+    return ()=>{live=false;};
+  },[profile.id,profile.own,pairRead]);
+  async function run(action:()=>Promise<void>, done = '') {
+    setBusy(true);setError('');setMessage('');
+    try { await action(); if(done)setMessage(done); }
+    catch(problem){ setError(problem instanceof Error && !(problem instanceof TypeError) ? problem.message : errorText(problem)); }
+    finally { setBusy(false); }
+  }
+  async function save(form: FormEvent<HTMLFormElement>) {
+    form.preventDefault(); const data = new FormData(form.currentTarget);
+    await run(async()=>{
+      await call('profile/save',{name:data.get('name'),timezone:data.get('timezone'),birth_date:data.get('birth_date')||null});
+      refresh();
+    },'Профиль обновлён.');
+  }
+  async function exportData(format:'json'|'csv'|'zip') {
+    await run(async()=>{
+      const blob = await call<Blob>('export',{profile_id:profile.id,type:type||undefined,format},undefined,true);
+      download(blob,'MAKAK-FIT-'+format.toUpperCase()+'.'+format);
+    });
+  }
+  const updatePair = () => {setPairRead(value=>value+1);refresh();};
+  function permission(type:Type, which:'read'|'write', checked:boolean) {
+    setPermissions(items=>{
+      const current = items.find(row=>row.type===type) ?? {type,read:false,write:false};
+      const next = which==='read'?{...current,read:checked,write:checked&&current.write}:{...current,read:current.read||checked,write:checked};
+      return [...items.filter(row=>row.type!==type),next];
+    });
+  }
+  return <div className="cf-settings stack">
+    {error&&<p className="panel cf-alert" role="alert">{error}</p>}
+    {message&&<p className="panel cf-status" role="status"><Check size={18}/>{message}</p>}
+    {profile.own&&<form className="panel stack" onSubmit={save}>
+      <h2>Профиль</h2>
+      <div className="cf-controls">
+        <label className="field">Имя<input name="name" required maxLength={60} defaultValue={profile.name}/></label>
+        <label className="field">Часовой пояс<input name="timezone" required list="fit-zones" defaultValue={profile.timezone}/></label>
+        <label className="field">Дата рождения <small>Для ориентира по сну</small><input type="date" name="birth_date" max={new Date().toISOString().slice(0,10)} defaultValue={profile.birth_date??''}/></label>
+      </div>
+      <datalist id="fit-zones">{[...new Set(['Europe/Minsk',Intl.DateTimeFormat().resolvedOptions().timeZone,'Europe/Paris','Europe/Warsaw','UTC'])].map(zone=><option key={zone} value={zone}/>)}</datalist>
+      <button className="btn primary align-start" disabled={busy}>Сохранить профиль</button>
+    </form>}
+    {profile.own&&<section className="panel stack">
+      <h2><Link2 size={20}/> Доступ к профилям</h2>
+      <p className="muted">{pair?.confirmed?'Вы связаны с профилем «'+pair.partner_name+'». Выберите, какие свои данные ему открыть.':'Свяжите два отдельных аккаунта приглашением. После подтверждения каждый владелец назначает права на свои категории.'}</p>
+      {!pair?.confirmed&&<>
+        <div className="row cf-wrap">
+          <button type="button" className="btn" disabled={busy} onClick={()=>void run(async()=>{setInvitation((await call<{token:string}>('pair/invite')).token);updatePair();})}>Создать приглашение</button>
+          <button type="button" className="btn" disabled={busy} onClick={updatePair}>Обновить статус</button>
+        </div>
+        {invitation&&<label className="field">Код приглашения на 30 минут<input readOnly value={invitation} onFocus={event=>event.currentTarget.select()}/></label>}
+        {pair?.issuer&&pair.recipient&&<button type="button" className="btn primary align-start" disabled={busy} onClick={()=>void run(async()=>{await call('pair/confirm',{pair:pair.pair_id,expected_recipient:pair.recipient});setInvitation('');updatePair();},'Профили связаны.')}>Подтвердить связь с {pair.partner_name}</button>}
+        <form className="row cf-wrap" onSubmit={event=>{event.preventDefault();void run(async()=>{await call('pair/claim',{token:code.trim()});setCode('');updatePair();},'Приглашение принято. Владелец приглашения должен подтвердить связь.');}}>
+          <label className="field">Код другого профиля<input required pattern="[a-f0-9]{64}" value={code} onChange={event=>setCode(event.target.value)} autoComplete="off"/></label>
+          <button className="btn" disabled={busy}>Принять</button>
+        </form>
+      </>}
+      {pair?.confirmed&&<>
+        <table className="cf-permissions"><thead><tr><th>Категория</th><th>Чтение</th><th>Редактирование</th></tr></thead><tbody>
+          {(Object.keys(labels) as Type[]).map(type=>{
+            const grant=permissions.find(row=>row.type===type);
+            return <tr key={type}><th scope="row">{labels[type]}</th><td><input type="checkbox" aria-label={labels[type]+', чтение'} checked={!!grant?.read} onChange={event=>permission(type,'read',event.target.checked)}/></td><td><input type="checkbox" aria-label={labels[type]+', редактирование'} checked={!!grant?.write} onChange={event=>permission(type,'write',event.target.checked)}/></td></tr>;
+          })}
+        </tbody></table>
+        <button type="button" className="btn primary align-start" disabled={busy} onClick={()=>void run(async()=>{await call('pair/grants',{permissions});updatePair();},'Права обновлены.')}>Сохранить права</button>
+      </>}
+      {pair&&<button type="button" className="btn align-start" disabled={busy} onClick={()=>{if(window.confirm('Отозвать взаимный доступ к профилям?'))void run(async()=>{await call('pair/end',{pair:pair.pair_id});setInvitation('');updatePair();},'Доступ отозван.');}}>Разорвать связь</button>}
+    </section>}
+    {profile.own&&<section className="panel stack">
+      <h2><KeyRound size={20}/> Подключение ChatGPT</h2>
+      <p className="muted">Ключ действует 30 дней. Права ключа ограничены доступом вашего аккаунта. Скопируйте его при создании.</p>
+      <form className="cf-controls" onSubmit={event=>{event.preventDefault();void run(async()=>{setSecret((await call<{token:string}>('tokens/create',{label:keyName,can_write:write})).token);setPairRead(value=>value+1);},'Ключ создан.');}}>
+        <label className="field">Название ключа<input required maxLength={60} value={keyName} onChange={event=>setKeyName(event.target.value)}/></label>
+        <label className="field cf-check"><input type="checkbox" checked={write} onChange={event=>setWrite(event.target.checked)}/> Разрешить запись</label>
+        <button className="btn" disabled={busy}>Создать ключ</button>
+      </form>
+      {secret&&<div className="row cf-wrap"><label className="field cf-secret">Новый ключ<input readOnly value={secret} onFocus={event=>event.currentTarget.select()}/></label><button className="btn" onClick={()=>void run(async()=>{await navigator.clipboard.writeText(secret);},'Ключ скопирован.')}><Copy size={16}/>Копировать</button><button className="btn" onClick={()=>setSecret('')}>Скрыть</button></div>}
+      {tokens.map(token=><div className="row between cf-wrap" key={token.id}><span>{token.label} · {token.can_write?'чтение и запись':'чтение'} · до {new Date(token.expires_at).toLocaleDateString('ru')}</span>
+        <button className="btn" disabled={busy} onClick={()=>void run(async()=>{await call('tokens/revoke',{token_id:token.id});setSecret('');setPairRead(value=>value+1);},'Ключ отозван.')}>Отозвать</button></div>)}
+      <div className="row cf-wrap"><a className="btn" href={apiUrl+'/openapi.json'} target="_blank" rel="noreferrer">OpenAPI</a><a className="btn" href="https://github.com/makakaplay/MAKAK-FIT/blob/main/docs/HEALTH_INTEGRATION.md" target="_blank" rel="noreferrer">Инструкция</a></div>
+    </section>}
+    <section className="panel stack">
+      <h2><Download size={20}/> Экспорт и импорт</h2>
+      <div className="row cf-wrap">
+        <label className="field">Категория<select value={type} onChange={event=>setType(event.target.value as Type|'')}><option value="">Все доступные записи</option>{Object.entries(labels).filter(([key])=>profile.read.includes(key)).map(([key,label])=><option key={key} value={key}>{label}</option>)}</select></label>
+        {(['json','csv','zip'] as const).map(format=><button key={format} type="button" className="btn" disabled={busy} onClick={()=>void exportData(format)}>{format.toUpperCase()}</button>)}
+      </div>
+      {profile.own&&<>
+        <label className="field">Файл записей<input type="file" accept=".json,.zip,application/json,application/zip" onChange={event=>{setFile(event.target.files?.[0]??null);setPending(null);}}/></label>
+        <div className="row cf-wrap">
+          <button className="btn" disabled={!file||busy} onClick={()=>void run(async()=>{setProgress('');setPending({records:await fromFile(file!,profile.id),skipped:0,label:file!.name});})}>Проверить файл</button>
+          <button className="btn" disabled={busy} onClick={()=>void run(async()=>{setProgress('');setPending({...await browserRecords(profile.id),label:'История в этом браузере'});})}>Найти старые записи в браузере</button>
+        </div>
+        {pending&&<div className="panel stack"><p>{pending.label} · записей к проверке {pending.records.length}{pending.skipped?' · пропущено при преобразовании '+pending.skipped:''}</p>
+          <p>Профиль назначения — <strong>{profile.name}</strong>. При повторном импорте точные совпадения сохраняются в одном экземпляре.</p>
+          <button className="btn primary align-start" disabled={busy||!pending.records.length} onClick={()=>void run(async()=>{
+            await upload(pending.records,(done,total)=>setProgress(done+' / '+total));setPending(null);refresh();
+          },'Импорт завершён.')}><Upload size={15}/>Импортировать</button>
+        </div>}
+        {progress&&<p role="status">Обработано {progress}</p>}
+      </>}
+    </section>
+    <section className="panel stack"><h2>Оформление</h2><ThemeOptions settings={settings} change={patch=>{void updateSettings(patch);}}/></section>
+    <button className="btn align-start" onClick={exit}>Выйти из аккаунта</button>
+  </div>;
+}
