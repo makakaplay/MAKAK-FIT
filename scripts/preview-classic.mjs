@@ -1,3 +1,4 @@
+import process from 'node:process';
 import { spawn, spawnSync } from 'node:child_process';
 const env = { ...process.env, VITE_MAKAK_FIT_CLASSIC: 'true' };
 const directory = '.test-classic';

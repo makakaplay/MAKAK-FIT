@@ -1,3 +1,4 @@
+import process from 'node:process';
 import { createHash } from 'node:crypto';
 import { relative, sep } from 'node:path';
 import { URL } from 'node:url';

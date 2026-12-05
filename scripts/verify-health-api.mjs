@@ -1,3 +1,5 @@
+import process from 'node:process';
+import console from 'node:console';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
@@ -15,14 +17,14 @@ const at = date + 'T08:30:00+03:00';
 const yesterday = new Date(Date.parse(date)-86400000).toISOString().slice(0,10);
 const saved = [];
 async function request(path, body, token, status=200) {
-  const response = await fetch(api+'/'+path,{method:'POST',headers:{'Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{})},body:JSON.stringify(body),signal:AbortSignal.timeout(25000)});
+  const response = await globalThis.fetch(api+'/'+path,{method:'POST',headers:{'Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{})},body:JSON.stringify(body),signal:globalThis.AbortSignal.timeout(25000)});
   assert.equal(response.status,status,path+' '+response.status+' '+(response.ok?'':(await response.clone().json().catch(()=>({})))?.error?.code));
   if(!response.headers.get('Content-Type')?.includes('application/json'))return response;
   const json=await response.json();
   return path==='mcp'?json:response.ok?json.data:json.error;
 }
 async function auth(account) {
-  const response=await fetch(root+'/auth/v1/token?grant_type=password',{method:'POST',headers:{'Content-Type':'application/json',apikey:key},body:JSON.stringify({email:account.email,password:account.password})});
+  const response=await globalThis.fetch(root+'/auth/v1/token?grant_type=password',{method:'POST',headers:{'Content-Type':'application/json',apikey:key},body:JSON.stringify({email:account.email,password:account.password})});
   assert.equal(response.status,200,'Password sign-in of disposable QA account');
   return (await response.json()).access_token;
 }
