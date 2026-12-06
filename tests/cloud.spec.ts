@@ -296,15 +296,6 @@ test('switches with a mobile swipe and compares the same dates for two private d
   await page.getByRole('button',{name:'Свои даты',exact:true}).click();
   await page.getByLabel('С даты',{exact:true}).fill('2026-12-07');
   await expect(page.getByRole('alert')).toContainText('правильном порядке');
-  await page.setViewportSize({width:1440,height:1000});
-  await page.getByRole('button',{name:'7 дней',exact:true}).click();
-  await page.getByRole('button',{name:'Сон',exact:true}).click();
-  await expect(page.getByRole('group',{name:'График по датам: Сон'})).toBeVisible();
-  await page.emulateMedia({reducedMotion:'reduce'});
-  const animations=await page.locator('.cf-duo-column').evaluateAll(elements=>elements.map(node=>getComputedStyle(node).animationName));
-  expect(animations.length).toBeGreaterThan(0);
-  expect(animations.every(name=>name==='none')).toBe(true);
-  await page.screenshot({path:info.outputPath('comparison-desktop.png'),fullPage:true,animations:'disabled'});
   expect(errors).toEqual([]);
   await context.close();
 });
@@ -315,5 +306,32 @@ test('comparison without shared metrics gives a helpful private empty state',asy
   await page.getByRole('link',{name:'Сравнить',exact:true}).click();
   await expect(page.getByRole('heading',{name:'Нет общих доступных показателей'})).toBeVisible();
   await expect(page.getByRole('button',{name:'Калории',exact:true})).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
+
+test('comparison renders on desktop without motion when reduced motion is requested',async({page},info)=>{
+  await page.setViewportSize({width:1440,height:1000});
+  await page.emulateMedia({reducedMotion:'reduce'});
+  const {data,errors,managed}=await fixture(page);
+  await login(page);
+  await navigate(page,'profile','Профиль и настройки');
+  const diary=page.locator('form').filter({has:page.getByRole('heading',{name:'Второй дневник без аккаунта'})});
+  await diary.getByLabel('Имя второго профиля').fill('Второй профиль');
+  await diary.getByRole('checkbox',{name:/Человек согласен/}).check();
+  await diary.getByRole('button',{name:'Добавить второй дневник'}).click();
+  await expect(page.getByText('Второй дневник сохранён. Переключиться можно вверху страницы.')).toBeVisible();
+  for(let offset=0;offset<7;offset++){
+    const date=shiftDay('2026-12-06',-offset);
+    data.push(record('sleep',{kind:'night',start:shiftDay(date,-1)+'T21:15:00Z',end:date+'T05:30:00Z',minutes:380+offset*24,quality:7},date+'T05:30:00Z',managed));
+  }
+  await navigate(page,'compare','Сравнение профилей');
+  await page.getByRole('button',{name:'Сон',exact:true}).click();
+  await expect(page.getByRole('group',{name:'График по датам: Сон'})).toBeVisible();
+  const animations=await page.locator('.cf-duo-column').evaluateAll(elements=>elements.map(node=>getComputedStyle(node).animationName));
+  expect(animations.length).toBeGreaterThan(0);
+  expect(animations.every(name=>name==='none')).toBe(true);
+  await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(1441);
+  await page.screenshot({path:info.outputPath('comparison-desktop.png'),fullPage:true,animations:'disabled'});
   expect(errors).toEqual([]);
 });
