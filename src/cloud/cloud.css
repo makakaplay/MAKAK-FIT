@@ -234,3 +234,29 @@ a.cf-stat:hover { border-color:var(--accent); }
   .cf-svg-bar,.cf-muscle-region { transition:none; }
 }
 :root[data-motion=off] .cf-skeleton { animation:none; }
+
+/* The home page is a report first; forms stay available as a fallback. */
+.cf-content-home .cf-period { background:transparent; padding:.2rem 0 .35rem; border:0; box-shadow:none; }
+.cf-content-home .cf-period .field { max-width:210px; }
+.cf-content-home .cf-heading .btn:not(.cf-sync-btn) { background:var(--panel); color:var(--text); border-color:var(--line); }
+.cf-content-home .cf-hero-content { max-width: min(100%, 680px); }
+.cf-content-home .cf-hero .cf-hero-content h2 { margin:.48rem 0 .6rem; }
+.cf-hero-lede { color:var(--muted); line-height:1.55; }
+.cf-chat-guide { width:fit-content; max-width:100%; margin-top:1rem; }
+.cf-chat-guide summary { display:flex; align-items:center; gap:.45rem; width:fit-content; cursor:pointer; padding:.5rem .7rem; border-radius:9px; color:var(--accent-text); border:1px solid var(--line); background:var(--surface); font-size:.86rem; }
+.cf-chat-guide summary::-webkit-details-marker { display:none; }
+.cf-chat-guide-copy { display:grid; gap:.4rem; margin-top:.7rem; background:var(--surface); padding:.75rem; border:1px solid var(--line); border-radius:10px; font-size:.86rem; color:var(--muted); line-height:1.5; }
+.cf-home-layout { justify-content:flex-end; margin-top:-.15rem; }
+.cf-home-layout .btn { min-height:36px; font-size:.8rem; }
+.cf-today,.cf-home-progress { gap:.7rem; }
+.cf-home-metrics>.cf-stat { background:linear-gradient(145deg,color-mix(in srgb,var(--panel),var(--accent) 4%),var(--panel)); }
+.cf-home-grid.cf-full-trend { grid-template-columns:minmax(0,1fr); }
+.cf-home-progress .cf-chart { min-height:230px; }
+.cf-trend-tabs .btn { padding-inline:.65rem; }
+.cf-home-progress .cf-chart:has(.cf-chart-empty) { min-height:195px; }
+@media(max-width:600px) {
+  .cf-content-home .cf-hero .cf-hero-content h2,.cf-hero-lede { max-width:78%; }
+  .cf-content-home .cf-hero-image { right:.15rem; opacity:.5; }
+  .cf-content-home .cf-period .field { flex:1 1 124px; }
+  .cf-home-progress .cf-chart { min-height:0; }
+}

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ArrowDown, ArrowRight, ArrowUp, CalendarDays, Droplet, Dumbbell, Flame, Moon, Scale, Settings2, Sparkles } from 'lucide-react';
+import { ArrowDown, ArrowRight, ArrowUp, CalendarDays, Droplet, Dumbbell, Flame, MessageCircle, Moon, Scale, Settings2, Sparkles } from 'lucide-react';
 import { dayIn, mean, type analyze, type recoveryScore } from '../../supabase/functions/health/analytics';
 import type { Saved } from '../../supabase/functions/health/schema';
 import { art } from '../profile';
@@ -63,6 +63,13 @@ export function Intelligence({report,previous,brief=false}: { report: Report; pr
 
 const widgets = { metrics:'Показатели', progress:'Динамика', training:'Тренировки и рекорды', intelligence:'MAKAK Intelligence', records:'Последние записи' } as const;
 const widgetIds = Object.keys(widgets) as (keyof typeof widgets)[];
+const homeTrends = [
+  {id:'kcal', tab:'Питание', title:'Калорийность по дням', unit:'ккал', scope:'meal', mode:'bars', method:'sum'},
+  {id:'sleep', tab:'Сон', title:'Продолжительность сна', unit:'мин', scope:'sleep', mode:'line', method:'mean'},
+  {id:'volume', tab:'Тренировки', title:'Тренировочный объём', unit:'кг × повт.', scope:'workout', mode:'bars', method:'sum'},
+  {id:'weight', tab:'Вес', title:'Динамика веса', unit:'кг', scope:'body_weight', mode:'line', method:'last'},
+  {id:'water', tab:'Вода', title:'Жидкость по дням', unit:'мл', scope:'water', mode:'bars', method:'sum'},
+] as const;
 type Widget = keyof typeof widgets;
 type Layout = { order: Widget[]; hidden: Widget[] };
 
@@ -79,13 +86,14 @@ export function Overview({report,profile,changed,periodLabel,today,next,previous
   const [layout,setLayout] = useState(()=>storedLayout(key));
   const [editing,setEditing] = useState(false);
   const [preferenceError,setPreferenceError] = useState(false);
-  const [metric,setMetric] = useState<'weight'|'volume'|'sleep'>('weight');
+  const allowed = (kind:string)=>profile.read.includes(kind);
+  const trends = homeTrends.filter(row=>allowed(row.scope));
+  const [metric,setMetric] = useState<(typeof homeTrends)[number]['id']>('kcal');
+  const trend = trends.find(row=>row.id===metric)??trends.find(row=>report.series.some(point=>point[row.id]!==null))??trends[0];
   const localToday = dayIn(new Date(),profile.timezone);
   const day = today?.series.find(row=>row.date===localToday)??report.series.find(row=>row.date===localToday);
   const sleep = today?.latest.sleep ?? report.latest.sleep;
-  const weight = today?.latest.weight ?? report.latest.weight;
   const training = today?.latest.workout ?? report.latest.workout;
-  const trend = {weight:['Динамика веса','кг'],volume:['Тренировочный объём','кг × повт.'],sleep:['Продолжительность сна','мин']} as const;
   const recent = today ? [...new Map([...today.recent,...report.recent].map(row=>[row.id,row])).values()].slice(0,6) : report.recent;
   const best = report.personal_records?.slice(0,4)??[];
   const periodBest = report.exercises.filter(item=>item.personal_record&&item.best_load!==null).sort((a,b)=>b.personal_record!.localeCompare(a.personal_record!)).slice(0,4);
@@ -102,17 +110,24 @@ export function Overview({report,profile,changed,periodLabel,today,next,previous
     set({...layout,order});
   };
   const panels = {
-    metrics:<div className="cf-stat-grid cf-home-metrics">
-      <Stat label="Калории сегодня" value={valueOf(day?.kcal,'ккал')} icon={Flame} href="#nutrition"/>
-      <Stat label="Сон сегодня" value={duration(day?.sleep)} icon={Moon} href="#sleep" detail={sleep?'Последняя запись · '+stampLabel(sleep.recorded_at,profile.timezone):undefined}/>
-      <Stat label="Вода сегодня" value={valueOf(day?.water,'мл')} icon={Droplet} href="#water"/>
-      <Stat label="Тренировки за 7 дней" value={valueOf(week||null)} icon={Dumbbell} href="#workouts"/>
-    </div>,
-    progress:<div className="cf-home-grid"><div className="stack cf-trend">
-      <div className="cf-tabs" aria-label="Показатель главного графика">{Object.entries(trend).map(([id,[label]])=><button type="button" className="btn" aria-pressed={metric===id} key={id} onClick={()=>setMetric(id as typeof metric)}>{label}</button>)}</div>
-      <Chart title={trend[metric][0]} mode={metric==='volume'?'bars':'line'} points={series(report,metric)} unit={trend[metric][1]} method={metric==='volume'?'sum':metric==='weight'?'last':'mean'} dayLinks/>
-    </div><Macro values={{protein:day?.protein??null,fat:day?.fat??null,carbs:day?.carbs??null}} caption="Сегодня"/></div>,
-    training:<div className="cf-home-grid cf-home-training">
+    metrics:<section className="stack cf-today" aria-label="Сводка дня">
+      <div className="row between cf-wrap"><h2>Сегодня</h2><a href="#calendar">Дневник <ArrowRight size={16}/></a></div>
+      <div className="cf-stat-grid cf-home-metrics">
+        {allowed('meal')&&<Stat label="Калории сегодня" value={valueOf(day?.kcal,'ккал')} icon={Flame} href="#nutrition" detail={day?.meals?num(day.meals)+' зап. о питании':undefined}/>}
+        {allowed('sleep')&&<Stat label="Сон сегодня" value={duration(day?.sleep)} icon={Moon} href="#sleep" detail={sleep&&day?.sleep!=null?'Последняя запись · '+stampLabel(sleep.recorded_at,profile.timezone):undefined}/>}
+        {allowed('water')&&<Stat label="Вода сегодня" value={valueOf(day?.water,'мл')} icon={Droplet} href="#water"/>}
+        {allowed('workout')&&<Stat label="Тренировки за 7 дней" value={valueOf(week||null)} icon={Dumbbell} href="#workouts"/>}
+        {allowed('body_weight')&&<Stat label="Последний вес" value={valueOf(report.latest.weight?.data.value,'кг')} icon={Scale} href="#body"/>}
+      </div>
+    </section>,
+    progress:<section className="stack cf-home-progress" aria-label="Динамика">
+      <div className="row between cf-wrap"><div><h2>Динамика</h2><small>{periodLabel}</small></div><a href="#analytics">Все графики <ArrowRight size={16}/></a></div>
+      {trend?<div className={'cf-home-grid'+(allowed('meal')?'':' cf-full-trend')}><div className="stack cf-trend">
+        <div className="cf-tabs cf-trend-tabs" role="group" aria-label="Показатель главного графика">{trends.map(row=><button type="button" className="btn" aria-pressed={trend.id===row.id} key={row.id} onClick={()=>setMetric(row.id)}>{row.tab}</button>)}</div>
+        <Chart key={trend.id} title={trend.title} mode={trend.mode} points={series(report,trend.id)} unit={trend.unit} method={trend.method} dayLinks/>
+      </div>{allowed('meal')&&<Macro values={{protein:day?.protein??null,fat:day?.fat??null,carbs:day?.carbs??null}} caption="Сегодня"/>}</div>:<p className="cf-empty">Нет доступных показателей для графика.</p>}
+    </section>,
+    training:allowed('workout')?<div className="cf-home-grid cf-home-training">
       <section className="panel stack"><h2><CalendarDays size={19}/> План тренировок</h2>
         {next?.type==='workout'?<><strong>{next.data.title}</strong><p className="muted">{stampLabel(next.recorded_at,profile.timezone)}</p><a href={'#workout?id='+next.id}>Открыть тренировку</a></>:<p className="cf-empty">Предстоящих тренировок нет в календаре.</p>}
         {training?.type==='workout'&&<a href={'#workout?id='+training.id}>Последняя · {training.data.title}</a>}
@@ -122,7 +137,7 @@ export function Overview({report,profile,changed,periodLabel,today,next,previous
         {best.length?<dl className="cf-kv">{best.map(item=><div key={item.key+item.workout_id}><dt><a href={'#workout?id='+item.workout_id}>{item.name}</a><small>{item.date}</small></dt><dd>{num(item.value,item.unit)}</dd></div>)}</dl>:
           periodBest.length?<dl className="cf-kv">{periodBest.map(item=><div key={item.key}><dt><a href={'#exercise?key='+encodeURIComponent(item.key)}>{item.name}</a><small>{item.personal_record}</small></dt><dd>{num(item.best_load,'кг')}</dd></div>)}</dl>:<p className="cf-empty">Нет данных о рабочих весах.</p>}
       </section>
-    </div>,
+    </div>:null,
     intelligence:<Intelligence report={report} previous={previous} brief/>,
     records:<section className="panel stack"><div className="row between cf-wrap"><h2>Последние записи</h2><a href="#history">Вся история <ArrowRight size={16}/></a></div>
       <Records profile={profile} rows={recent} changed={changed}/></section>,
@@ -131,12 +146,17 @@ export function Overview({report,profile,changed,periodLabel,today,next,previous
     <section className="cf-hero">
       <div className="cf-hero-content"><span className="cf-hero-date">{new Intl.DateTimeFormat('ru',{timeZone:profile.timezone,dateStyle:'full'}).format(new Date())}</span>
         <h2>{profile.own?'Привет, '+profile.name:profile.name}</h2>
-        <div className="cf-hero-value"><strong>{valueOf(weight?.type==='body_weight'?weight.data.value:null,'кг')}</strong><span>Последний вес</span></div>
-        <div className="cf-hero-period"><span>{periodLabel}</span>{report.weight_change!==null&&<span>{report.weight_change>0?'+':''}{num(report.weight_change,'кг')} за период</span>}</div>
+        <p className="cf-hero-lede">{profile.own?'Твой дневник и динамика в одном месте.':profile.managed?'Отдельная история и графики.':'История и графики по разрешённым категориям.'}</p>
+        <details className="cf-chat-guide"><summary><MessageCircle size={16}/> Как добавить из чата</summary>
+          <div className="cf-chat-guide-copy">
+            <p>Напиши в чате с подключённым MAKAK FIT: «Сегодня съел 200 г творога», «Спал с 00:00 до 07:10» или отправь упражнения, веса и подходы.</p>
+            <p>Запись появится здесь после сообщения о сохранении. При возврате на сайт данные подгружаются автоматически.</p>
+          </div>
+        </details>
       </div>
       <img src={art('emblem')} alt="" className="cf-hero-image"/>
     </section>
-    <div className="row between cf-wrap"><h2>Ваши показатели</h2><button className="btn" type="button" aria-expanded={editing} onClick={()=>setEditing(!editing)}><Settings2 size={16}/> Виджеты</button></div>
+    <div className="row cf-home-layout"><button className="btn" type="button" aria-expanded={editing} onClick={()=>setEditing(!editing)}><Settings2 size={16}/> Виджеты</button></div>
     {editing&&<section className="panel stack"><h3>Порядок и видимость</h3>
       {layout.order.map((id,index)=><div className="cf-widget-row" key={id}>
         <label><input type="checkbox" checked={!layout.hidden.includes(id)} onChange={event=>set({...layout,hidden:event.target.checked?layout.hidden.filter(item=>item!==id):[...layout.hidden,id]})}/>{widgets[id]}</label>
@@ -145,7 +165,7 @@ export function Overview({report,profile,changed,periodLabel,today,next,previous
       </div>)}
       {preferenceError&&<p role="status">Браузер не смог сохранить настройки виджетов.</p>}
     </section>}
-    {layout.order.filter(id=>!layout.hidden.includes(id)).map(id=><div key={id}>{panels[id]}</div>)}
+    {layout.order.filter(id=>!layout.hidden.includes(id)&&panels[id]!==null).map(id=><div key={id}>{panels[id]}</div>)}
   </div>;
 }
 

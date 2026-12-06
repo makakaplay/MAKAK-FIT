@@ -3,7 +3,7 @@ const supabase = import.meta.env.VITE_MAKAK_SUPABASE_URL || 'https://bahrnsuakvf
 const publishable = import.meta.env.VITE_MAKAK_SUPABASE_PUBLISHABLE_KEY || 'sb_publishable_HOo06UZ1Pveistg9muNPxw_W4DGY2jj';
 export const apiUrl = import.meta.env.VITE_MAKAK_HEALTH_API || supabase + '/functions/v1/health';
 type Session = { access_token: string; refresh_token: string; expires_at: number };
-export type CloudProfile = { id: string; name: string; timezone: string; own: boolean; birth_date: string | null; read: string[]; write: string[] };
+export type CloudProfile = { id: string; name: string; timezone: string; own: boolean; managed?: boolean; chat_allowed?: boolean | null; birth_date: string | null; read: string[]; write: string[] };
 export class ApiError extends Error {
   constructor(public status: number, public code: string, message: string) { super(message); }
 }

@@ -12,7 +12,7 @@ const allowedOrigins = new Set((Deno.env.get('MAKAK_CORS_ORIGINS') ?? 'https://m
 const publicBase = (Deno.env.get('MAKAK_API_URL') ?? 'https://bahrnsuakvfcqfeyvyxp.supabase.co/functions/v1/health').replace(/\/$/, '');
 const protocol = new Set(['2024-11-05', '2025-03-26', '2025-06-18', '2025-11-25']);
 const newestProtocol = '2025-11-25';
-const appOnly = new Set(['profile/save', 'pair/status', 'pair/invite', 'pair/claim', 'pair/confirm', 'pair/end', 'pair/grants', 'tokens', 'tokens/create', 'tokens/revoke', 'oauth/request', 'oauth/decision', 'oauth/connections', 'oauth/disconnect']);
+const appOnly = new Set(['profile/save', 'profile/managed/save', 'profile/managed/revoke-chat', 'pair/status', 'pair/invite', 'pair/claim', 'pair/confirm', 'pair/end', 'pair/grants', 'tokens', 'tokens/create', 'tokens/revoke', 'oauth/request', 'oauth/decision', 'oauth/connections', 'oauth/disconnect']);
 
 class HttpError extends Error {
   constructor(public status: number, public code: string, message: string, public details?: unknown) { super(message); }
@@ -74,10 +74,10 @@ async function authorize(request: Request): Promise<Actor> {
   return actor;
 }
 
-type Profile = { id: string; own: boolean; name: string; timezone: string; birth_date: string | null; read: string[]; write: string[] };
+type Profile = { id: string; own: boolean; managed?: boolean; name: string; timezone: string; birth_date: string | null; read: string[]; write: string[] };
 const dispatch = <T>(actor: Actor, operation: string, args: object = {}) => actor.oauth
   ? rpc<T>('health_oauth_records',{token_digest:actor.oauth,operation,args})
-  : rpc<T>('health_dispatch',{actor_id:actor.actor,operation,args});
+  : rpc<T>('health_dispatch',{actor_id:actor.actor,operation,args:actor.session?args:{...args,no_managed:true}});
 const consentRoutes = new Set([
   'profiles/list','profiles/get','daily','history','analytics','analytics/exercise','records/get','records/batch',
   'records/update','records/patch','records/delete','records/restore','workouts/append','workouts/finish',
@@ -119,7 +119,7 @@ async function operate(actor: Actor, route: string, body: unknown): Promise<unkn
   const tool = Object.values(toolset).find(item => item.path === route);
   if (!actor.session && appOnly.has(route)) throw denied();
   if (appOnly.has(route) && route.startsWith('oauth/')) return oauth.consent(actor.actor,route,body);
-  if (actor.oauth && (!tool || !oauthRoute(route) || (body && typeof body === 'object' && 'profile_id' in body && body.profile_id !== actor.actor))) throw denied();
+  if (actor.oauth && (!tool || !oauthRoute(route))) throw denied();
   if (tool && !tool.read && !actor.can_write) throw denied();
   if (actor.oauth && !actor.can_edit && editRoutes.has(route)) {
     throw new HttpError(403,'EDIT_CONSENT_REQUIRED','Переподключите MAKAK FIT и разрешите редактирование записей.');
@@ -133,6 +133,10 @@ async function operate(actor: Actor, route: string, body: unknown): Promise<unkn
   switch (route) {
     case 'profiles/list': return dispatch(actor,'profiles');
     case 'profiles/get': return profile(actor, z.strictObject({ profile_id: uuid }).parse(body).profile_id);
+    case 'profile/managed/revoke-chat': return dispatch(actor,'managed_profile_revoke_chat',z.strictObject({}).parse(body));
+    case 'profile/managed/save': return dispatch(actor,'managed_profile_save',profileUpdate.pick({name:true,timezone:true}).extend({
+      consent:z.literal(true),chat_allowed:z.boolean(),
+    }).parse(body));
     case 'profile/save': return dispatch(actor, 'profile_update', profileUpdate.parse(body));
     case 'pair/status': return dispatch(actor, 'pair_status');
     case 'pair/invite': return { token: await rpc('duo_issue_invite', {}, actor.session) };
@@ -205,7 +209,7 @@ async function operate(actor: Actor, route: string, body: unknown): Promise<unkn
     }
     case 'records/patch': {
       const {data,confidence,recorded_at,...args}=patch.parse(body);
-      if(actor.actor!==args.profile_id)throw denied();
+      if(actor.actor!==args.profile_id&&!(await profile(actor,args.profile_id)).managed)throw denied();
       const ref={profile_id:args.profile_id,record_id:args.record_id};
       const current=await dispatch<Saved>(actor,'record',ref);
       if(current.deleted_at)throw notFound();

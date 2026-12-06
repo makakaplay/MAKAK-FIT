@@ -93,7 +93,7 @@ function Navigation({items,active,label,className}:{items:readonly {id:string;la
   return <nav className={className} aria-label={label}>{items.map(({id,label,icon:Icon})=><a key={id} href={'#'+id} className={'nav-link'+(id===active?' current':'')} aria-current={id===active?'page':undefined}><Icon size={20}/><span>{label}</span></a>)}</nav>;
 }
 
-function FitContent({page,params,profile,rev,refresh,exit,signedOut,settings,onPreferences}:{page:Page;params:URLSearchParams;profile:CloudProfile;rev:number;
+function FitContent({page,params,profile,managedProfile,rev,refresh,exit,signedOut,settings,onPreferences}:{page:Page;params:URLSearchParams;profile:CloudProfile;managedProfile?:CloudProfile;rev:number;
   refresh:()=>void;exit:()=>void;signedOut:()=>void;settings:ProfileSettings;onPreferences:(patch:Partial<ProfileSettings>)=>void}) {
   const calendar=page==='calendar';
   const direct=page==='workout';
@@ -241,18 +241,18 @@ function FitContent({page,params,profile,rev,refresh,exit,signedOut,settings,onP
     finally{if(!controller?.signal.aborted)setLoadingMore(false);}
   }
 
-  return <main id="fit-panel" tabIndex={-1} className="app-content cf-content">
+  return <main id="fit-panel" tabIndex={-1} className={"app-content cf-content"+(page==='home'?' cf-content-home':'')}>
     <header className="cf-heading">
-      <div><h1>{titles[page]}</h1>{page!=='home'&&<p>{profile.name} <span>·</span> {profile.own?'Мой профиль':'Доступ по приглашению'}</p>}</div>
+      <div><h1>{titles[page]}</h1>{page!=='home'&&<p>{profile.name} <span>·</span> {profile.own?'Мой профиль':profile.managed?'Отдельный дневник':'Доступ по приглашению'}</p>}</div>
       {!profilePage&&<div className="row cf-wrap">
         {sync&&!calendar&&<span className="cf-sync" title="Последняя успешная синхронизация"><span className="signal"/> {stampLabel(sync,profile.timezone)}</span>}
         <button className="btn cf-sync-btn" aria-label="Обновить записи" disabled={loading} onClick={refresh}><RefreshCw size={17}/></button>
-        {(page==='home'||page==='history')&&!deleted&&profile.write.length>0&&<button type="button" className="btn primary" aria-expanded={quick} onClick={()=>setQuick(!quick)}><Plus size={17}/> Запись</button>}
+        {(page==='home'||page==='history')&&!deleted&&profile.write.length>0&&<button type="button" className="btn primary" aria-expanded={quick} onClick={()=>setQuick(!quick)}><Plus size={17}/> {page==='home'?'Вручную':'Запись'}</button>}
       </div>}
     </header>
     {profilePage&&<nav aria-label="Разделы здоровья" className="cf-sections">{health.map(([id,label,Icon])=><a key={id} href={'#'+id}><Icon size={16}/>{label}</a>)}</nav>}
     {quick&&(page==='home'||page==='history')&&!deleted&&<QuickEntry key={profile.id} profile={profile} refresh={refresh}/>}
-    {profilePage?<CloudSettings key={profile.id} profile={profile} settings={settings} changeTheme={onPreferences} refresh={refresh} exit={exit}/>:
+    {profilePage?<CloudSettings key={profile.id} profile={profile} managedProfile={managedProfile} settings={settings} changeTheme={onPreferences} refresh={refresh} exit={exit}/>:
     calendar?<CloudCalendar profile={profile} requested={params.get('date')} rev={rev} refresh={refresh}/>:
     direct?<>{error&&<p className="cf-alert" role="alert">{error}</p>}{visibleDetail?<WorkoutDetail row={visibleDetail} profile={profile} changed={refresh}/>:loading?<Skeleton/>:!recordId?<Empty>Тренировка недоступна.</Empty>:null}</>:<>
       {isHealth&&<nav aria-label="Разделы здоровья" className="cf-sections">{health.map(([id,label,Icon])=><a key={id} href={'#'+id} aria-current={page===id?'page':undefined}><Icon size={16}/>{label}</a>)}</nav>}
@@ -319,11 +319,11 @@ export function CloudApp({applyUpdate}:{applyUpdate:(()=>void)|null}) {
     const changed=()=>{setUrl(location.hash);window.scrollTo(0,0);};
     const network=()=>{setOnline(navigator.onLine);if(navigator.onLine)refresh();else setProfiles(rows=>rows.filter(row=>row.own));};
     const visible=()=>{if(document.visibilityState==='visible'&&navigator.onLine)refresh();};
-    window.addEventListener('hashchange',changed);
+    window.addEventListener('hashchange',changed);window.addEventListener('focus',visible);
     window.addEventListener('online',network);window.addEventListener('offline',network);
     document.addEventListener('visibilitychange',visible);
     const timer=signed?window.setInterval(visible,30_000):undefined;
-    return ()=>{window.removeEventListener('hashchange',changed);window.removeEventListener('online',network);window.removeEventListener('offline',network);document.removeEventListener('visibilitychange',visible);window.clearInterval(timer);};
+    return ()=>{window.removeEventListener('hashchange',changed);window.removeEventListener('focus',visible);window.removeEventListener('online',network);window.removeEventListener('offline',network);document.removeEventListener('visibilitychange',visible);window.clearInterval(timer);};
   },[refresh,signed]);
   useEffect(()=>{
     if(!signed||!online)return;
@@ -379,8 +379,8 @@ export function CloudApp({applyUpdate}:{applyUpdate:(()=>void)|null}) {
         {applyUpdate&&updateNotice&&<span>{updateNotice}</span>}
       </div>}
       {profile?<RouteBoundary resetKey={profile.id+url} home={()=>{location.hash='home';}}>
-        <Suspense fallback={<div className="app-content"><Skeleton label="Загрузка раздела"/></div>}><FitContent page={page} params={params} profile={profile}
-          key={JSON.stringify([profile.id,profile.own,profile.read,profile.write])} rev={rev} refresh={refresh} exit={exit} signedOut={expired} settings={settings} onPreferences={changeTheme}/></Suspense>
+        <Suspense fallback={<div className="app-content"><Skeleton label="Загрузка раздела"/></div>}><FitContent page={page} params={params} profile={profile} managedProfile={profiles.find(row=>row.managed)}
+          key={JSON.stringify([profile.id,profile.own,profile.managed,profile.read,profile.write])} rev={rev} refresh={refresh} exit={exit} signedOut={expired} settings={settings} onPreferences={changeTheme}/></Suspense>
       </RouteBoundary>:<div className="app-content">{error?<><Empty>Профили недоступны.</Empty><button className="btn" onClick={exit}>Выйти</button></>:<Skeleton label="Загрузка профилей"/>}</div>}
     </div>
     <Navigation items={mobile} active={mobileTab} className="bottom-nav cf-bottom" label="Быстрая навигация"/>

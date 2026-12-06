@@ -39,6 +39,8 @@ function seeds() {
 
 async function fixture(page:Page) {
   const data=seeds();
+  const managed='33333333-3333-4333-8333-333333333333';
+  const visibleProfiles=[...profiles] as (typeof profiles[number] & {managed?:boolean;chat_allowed?:boolean})[];
   const mutations=new Map<string,Saved>();
   const errors:string[]=[];
   page.on('pageerror',error=>errors.push(error.message));
@@ -56,7 +58,20 @@ async function fixture(page:Page) {
     const selected=rows.filter(row=>!row.deleted_at);
     const success=(result:unknown)=>route.fulfill({headers,json:{data:result}});
     switch(name){
-      case 'profiles/list':return success(profiles);
+      case 'profiles/list':return success(visibleProfiles);
+      case 'profile/managed/revoke-chat': {
+        const profile=visibleProfiles.find(p=>p.id===managed);
+        if(profile)profile.chat_allowed=false;
+        return success({revoked:true});
+      }
+      case 'profile/managed/save': {
+        expect(args.consent).toEqual(true);
+        const next={id:managed,name:args.name,own:false,managed:true,chat_allowed:args.chat_allowed,timezone:args.timezone,
+          birth_date:null,read:categories,write:categories};
+        const i=visibleProfiles.findIndex(p=>p.id===managed);
+        if(i===-1)visibleProfiles.push(next);else visibleProfiles[i]=next;
+        return success({id:managed});
+      }
       case 'tokens':case 'oauth/connections':return success([]);
       case 'pair/status':return success(null);
       case 'history':return success({records:rows.filter(row=>{
@@ -90,7 +105,7 @@ async function fixture(page:Page) {
       default:return route.fulfill({headers,status:404,json:{error:{message:'Unexpected fixture route '+name}}});
     }
   });
-  return {data,errors};
+  return {data,errors,managed};
 }
 
 async function login(page:Page) {
@@ -181,3 +196,52 @@ for (const viewport of [{width:320,height:695},{width:360,height:800},{width:430
     expect(errors).toEqual([]);
   });
 }
+
+test('dashboard shows chat guidance and separates chart metrics by profile access',async({page})=>{
+  const {errors}=await fixture(page);
+  await login(page);
+  await page.getByText('Как добавить из чата',{exact:true}).click();
+  await expect(page.getByText(/Сегодня съел 200 г творога/)).toBeVisible();
+  const metrics=page.getByRole('group',{name:'Показатель главного графика'});
+  await expect(page.getByRole('img',{name:'Калорийность по дням'})).toBeVisible();
+  await metrics.getByRole('button',{name:'Сон',exact:true}).click();
+  await expect(page.getByRole('img',{name:'Продолжительность сна'})).toBeVisible();
+  await metrics.getByRole('button',{name:'Тренировки',exact:true}).click();
+  await expect(page.getByRole('img',{name:'Тренировочный объём'})).toBeVisible();
+  await page.getByLabel('Активный профиль').selectOption(partner);
+  await expect(page.getByRole('heading',{name:'Марина',exact:true})).toBeVisible();
+  await expect(metrics.getByRole('button')).toHaveCount(1);
+  await expect(page.getByRole('img',{name:'Жидкость по дням'})).toBeVisible();
+  await expect(page.getByRole('link',{name:/Вода сегодня/})).toContainText('333');
+  await expect(page.getByRole('link',{name:/Калории сегодня/})).toHaveCount(0);
+  await expect(page.getByRole('button',{name:'Вручную'})).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
+
+test('creates an isolated second diary without signup, then shows its own records only',async({page})=>{
+  const {data,errors,managed}=await fixture(page);
+  await login(page);
+  await navigate(page,'profile','Профиль и настройки');
+  const diary=page.locator('form').filter({has:page.getByRole('heading',{name:'Второй дневник без аккаунта'})});
+  await diary.getByLabel('Имя второго профиля').fill('Второй профиль');
+  await diary.getByRole('checkbox',{name:/Человек согласен/}).check();
+  await diary.getByRole('checkbox',{name:/Разрешить подключённому ChatGPT/}).check();
+  await diary.getByRole('button',{name:'Добавить второй дневник'}).click();
+  await expect(page.getByText('Второй дневник сохранён. Переключиться можно вверху страницы.')).toBeVisible();
+  await page.getByLabel('Активный профиль').selectOption(managed);
+  data.push(record('meal',{name:'Обед второго профиля',meal:'Обед',kcal:275},'2026-12-06T09:10:00Z',managed));
+  await navigate(page,'home','Главная');
+  await expect(page.getByRole('heading',{name:'Второй профиль',exact:true})).toBeVisible();
+  await expect(page.getByRole('link',{name:/Калории сегодня/})).toContainText('275');
+  await expect(page.getByText(/Завтрак с овсянкой/)).toHaveCount(0);
+  await page.getByLabel('Активный профиль').selectOption(owner);
+  await expect(page.getByRole('link',{name:/Калории сегодня/})).toContainText('525');
+  await expect(page.getByText(/Обед второго профиля/)).toHaveCount(0);
+  await navigate(page,'profile','Профиль и настройки');
+  await diary.getByRole('button',{name:'Отключить доступ ChatGPT',exact:true}).click();
+  await expect(page.getByText('Доступ ChatGPT ко второму дневнику отключён.')).toBeVisible();
+  await expect(diary.getByRole('checkbox',{name:/Разрешить подключённому ChatGPT/})).not.toBeChecked();
+  await expect(page.getByLabel('Активный профиль').locator('option',{hasText:'Второй профиль'})).toHaveCount(1);
+  expect(errors).toEqual([]);
+});

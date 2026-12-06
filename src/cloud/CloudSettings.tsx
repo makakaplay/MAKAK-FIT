@@ -17,7 +17,7 @@ const themes = [
   ['AMOLED','AMOLED','#A78BFA'],['Arctic','Light','#204ACA'],['Forest','Emerald','#69E49B'],['Custom','Custom','#C4B5FD'],
 ] as const;
 
-export function CloudSettings({profile,settings,changeTheme,refresh,exit}:{profile:CloudProfile;settings:Settings;changeTheme:(patch:Partial<Settings>)=>void;refresh:()=>void;exit:()=>void}) {
+export function CloudSettings({profile,managedProfile,settings,changeTheme,refresh,exit}:{profile:CloudProfile;managedProfile?:CloudProfile;settings:Settings;changeTheme:(patch:Partial<Settings>)=>void;refresh:()=>void;exit:()=>void}) {
   const [message,setMessage] = useState('');
   const [error,setError] = useState('');
   const [busy,setBusy] = useState(false);
@@ -85,8 +85,29 @@ export function CloudSettings({profile,settings,changeTheme,refresh,exit}:{profi
       <datalist id="fit-zones">{[...new Set(['Europe/Minsk',Intl.DateTimeFormat().resolvedOptions().timeZone,'Europe/Paris','Europe/Warsaw','UTC'])].map(zone=><option key={zone} value={zone}/>)}</datalist>
       <button className="btn primary align-start" disabled={busy}>Сохранить профиль</button>
     </form>}
+    {profile.own&&<form key={managedProfile?managedProfile.id+':'+String(managedProfile.chat_allowed):'new'} className="panel stack" onSubmit={event=>{
+      event.preventDefault();
+      const fields=new FormData(event.currentTarget);
+      void run(async()=>{
+        await call('profile/managed/save',{name:String(fields.get('name')??''),timezone:profile.timezone,
+          consent:fields.has('consent'),chat_allowed:fields.has('chat_allowed')});
+        refresh();
+      },'Второй дневник сохранён. Переключиться можно вверху страницы.');
+    }}>
+      <h2>Второй дневник без аккаунта</h2>
+      <p className="muted">У него будут отдельные записи и графики. Дневник доступен только из этого аккаунта, без отдельной регистрации.</p>
+      <label className="field">Имя второго профиля<input name="name" required maxLength={60} defaultValue={managedProfile?.name??''} placeholder="Имя"/></label>
+      <label className="field cf-check"><input name="consent" type="checkbox" required/> Человек согласен на ведение этого дневника.</label>
+      <label className="field cf-check"><input name="chat_allowed" type="checkbox" defaultChecked={managedProfile?.chat_allowed===true}/> Разрешить подключённому ChatGPT читать и записывать данные второго дневника.</label>
+      <div className="row cf-wrap">
+        <button className="btn primary align-start" disabled={busy}>{managedProfile?'Сохранить второй дневник':'Добавить второй дневник'}</button>
+        {managedProfile?.chat_allowed&&<button type="button" className="btn" disabled={busy} onClick={()=>void run(async()=>{
+          await call('profile/managed/revoke-chat');refresh();
+        },'Доступ ChatGPT ко второму дневнику отключён.')}>Отключить доступ ChatGPT</button>}
+      </div>
+    </form>}
     {profile.own&&<section className="panel stack">
-      <h2><Link2 size={20}/> Доступ к профилям</h2>
+      <h2><Link2 size={20}/> Доступ между отдельными аккаунтами</h2>
       <p className="muted">{pair?.confirmed?'Вы связаны с профилем «'+pair.partner_name+'». Выберите, какие свои данные ему открыть.':'Свяжите два отдельных аккаунта приглашением. После подтверждения каждый владелец назначает права на свои категории.'}</p>
       {!pair?.confirmed&&<>
         <div className="row cf-wrap">
