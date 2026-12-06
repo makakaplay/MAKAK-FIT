@@ -4,6 +4,17 @@ export const duoMetrics = ['kcal', 'sessions', 'sleep'] as const;
 export type DuoMetric = typeof duoMetrics[number];
 type Row = Pick<Report['series'][number], 'date' | DuoMetric>;
 export type DuoPoint = { date: string; values: [number | null, number | null] };
+export function dateCoverage(days: number, paired: number, observed: readonly [number, number]) {
+  const either = observed[0] + observed[1] - paired;
+  return { both: paired, one: either - paired, neither: Math.max(0, days - either) };
+}
+
+export function pairedDifference(values: readonly [number | null, number | null]) {
+  if (values[0] === null || values[1] === null) return null;
+  const difference = Math.abs(Math.round(values[0]) - Math.round(values[1]));
+  return { amount: difference, higher: difference === 0 ? null : values[0] > values[1] ? 0 : 1 };
+}
+
 export type DuoSummary = {
   points: DuoPoint[];
   observed: [number, number];
@@ -11,6 +22,7 @@ export type DuoSummary = {
   displayed: [number | null, number | null];
   individually: [number | null, number | null];
   samples: number | null;
+  peak: number;
   offset: number;
 };
 
@@ -54,5 +66,6 @@ export function compareDays(
     const date = dayLabel(lastDay - (windowSize - 1 - i + offset * 14) * DAY);
     return { date, values: [a.get(date) ?? null, b.get(date) ?? null] };
   });
-  return { points, observed: [a.size, b.size], paired: same.length, displayed, individually, samples, offset };
+  const peak = values.reduce((highest, point) => Math.max(highest, point.values[0]??0, point.values[1]??0), 0);
+  return { points, peak, observed: [a.size, b.size], paired: same.length, displayed, individually, samples, offset };
 }

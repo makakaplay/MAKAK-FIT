@@ -135,7 +135,7 @@ button.selected,.chip.selected { color: var(--text); background: color-mix(in sr
 .live-return { position: fixed; z-index: 16; right: clamp(1rem,3.5vw,3rem); bottom: 1.1rem; min-height: 48px; display: flex; align-items: center; gap: .65rem; background: var(--raised); border: 1px solid var(--accent); border-radius: 12px; padding: .5rem .75rem; box-shadow: var(--shadow); max-width: calc(100vw - 2rem); }
 .live-return strong { color: var(--accent); }.live-return span:nth-child(3) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .has-live .app-content { padding-bottom: 5rem; }
-.skip-link { position: fixed; top: .5rem; left: 1rem; z-index: 80; transform: translateY(-180%); background: var(--accent); color: var(--on-accent); padding: .5rem; border-radius: 6px; }.skip-link:focus { transform: none; }
+.skip-link { position: fixed; top: .5rem; left: 1rem; z-index: 80; clip-path: inset(50%); transform: translateY(-180%); background: var(--accent); color: var(--on-accent); padding: .5rem; border-radius: 6px; }.skip-link:focus { clip-path: none; transform: none; }
 .welcome { display: grid; min-height: 100svh; background: #0b0d12; color: #f8fafc; }
 .welcome-header { width: min(100% - 3.4rem,1330px); margin: 0 auto; padding: 1.25rem 0; display: flex; gap: 1rem; justify-content: space-between; align-items: center; height: max-content; }
 .welcome-grid { width: min(100% - 3.4rem,1330px); margin: auto; display: grid; grid-template-columns: .87fr 1.13fr; min-height: min(700px,78svh); align-items: center; gap: 1rem; }

@@ -259,7 +259,7 @@ test('switches with a mobile swipe and compares the same dates for two private d
   await expect(page.getByText('Второй дневник сохранён. Переключиться можно вверху страницы.')).toBeVisible();
   for(let offset=0;offset<7;offset++){
     const date=shiftDay('2026-12-06',-offset);
-    data.push(record('meal',{name:'Запись второго профиля',meal:'Обед',kcal:275+offset*63,protein:24,fat:18,carbs:64},date+'T09:10:00Z',managed));
+    if(offset!==1)data.push(record('meal',{name:'Запись второго профиля',meal:'Обед',kcal:275+offset*63,protein:24,fat:18,carbs:64},date+'T09:10:00Z',managed));
     data.push(record('sleep',{kind:'night',start:shiftDay(date,-1)+'T21:15:00Z',end:date+'T05:30:00Z',minutes:380+offset*24,quality:7},date+'T05:30:00Z',managed));
   }
   data.push(record('workout',{title:'Тренировка второго профиля',status:'finished',duration_seconds:3200,exercises:[]},'2026-12-06T08:20:00Z',managed));
@@ -287,6 +287,17 @@ test('switches with a mobile swipe and compares the same dates for two private d
   await expect(page.getByRole('button',{name:'Сон',exact:true})).toBeVisible();
   await expect(page.getByText('30.11.2026 – 06.12.2026',{exact:true}).first()).toBeVisible();
   await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(361);
+  const coverage=page.getByRole('region',{name:'Записи по дням'});
+  await expect(coverage).toContainText('У обоих: 6');
+  await expect(coverage).toContainText('Только у одного: 1');
+  await expect(coverage).toContainText('Без записей: 0');
+  await expect(page.getByText('Разница: 250 ккал. Больше у профиля «Алексей».')).toBeVisible();
+  await page.getByRole('button',{name:'Предыдущий день',exact:true}).tap();
+  await expect(page.getByText('Разницу не считаем: есть запись только у одного.')).toBeVisible();
+  await expect(page.getByLabel('Дата на графике сравнения')).toHaveValue('2026-12-05');
+  await page.getByRole('button',{name:'Следующий день',exact:true}).tap();
+  await expect(page.getByLabel('Дата на графике сравнения')).toHaveValue('2026-12-06');
+  await page.evaluate(()=>window.scrollTo({top:0,behavior:'instant'}));
   await page.screenshot({path:info.outputPath('comparison-mobile.png'),fullPage:true,animations:'disabled'});
   await page.getByRole('button',{name:'Сон',exact:true}).click();
   await page.getByRole('button',{name:'30 дней',exact:true}).click();
@@ -328,6 +339,11 @@ test('comparison renders on desktop without motion when reduced motion is reques
   await navigate(page,'compare','Сравнение профилей');
   await page.getByRole('button',{name:'Сон',exact:true}).click();
   await expect(page.getByRole('group',{name:'График по датам: Сон'})).toBeVisible();
+  const plot=page.getByRole('group',{name:'График по датам: Сон'});
+  await plot.getByRole('button').last().focus();
+  await page.keyboard.press('ArrowLeft');
+  await expect(plot.getByRole('button').nth(5)).toBeFocused();
+  await expect(page.getByLabel('Дата на графике сравнения')).toHaveValue('2026-12-05');
   const animations=await page.locator('.cf-duo-column').evaluateAll(elements=>elements.map(node=>getComputedStyle(node).animationName));
   expect(animations.length).toBeGreaterThan(0);
   expect(animations.every(name=>name==='none')).toBe(true);
