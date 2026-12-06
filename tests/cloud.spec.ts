@@ -121,6 +121,27 @@ async function navigate(page:Page,hash:string,title:string) {
   await expect(page.getByRole('heading',{name:title,exact:true})).toBeVisible();
 }
 
+test('signs in on a mobile browser without newer AbortSignal helpers', async ({page})=>{
+  await page.setViewportSize({width:360,height:800});
+  await page.addInitScript(()=>{
+    Object.defineProperty(AbortSignal,'timeout',{value:undefined,configurable:true});
+    Object.defineProperty(AbortSignal,'any',{value:undefined,configurable:true});
+  });
+  const {errors}=await fixture(page);
+  await login(page);
+  expect(errors).toEqual([]);
+});
+
+test('reports an unreachable login service without blaming the internet connection', async ({page})=>{
+  await page.route('https://bahrnsuakvfcqfeyvyxp.supabase.co/auth/v1/token**', route=>route.abort('connectionfailed'));
+  await page.goto('/');
+  await page.getByLabel('Электронная почта').fill('qa@example.test');
+  await page.getByLabel('Пароль').fill('test-data-only');
+  await page.getByRole('button',{name:'Войти',exact:true}).click();
+  await expect(page.getByText('Не удалось связаться с сервером входа.',{exact:false})).toBeVisible();
+  await expect(page.getByText('Проверьте интернет',{exact:false})).toHaveCount(0);
+});
+
 test('views and edits a workout, switches authorized profiles and follows a chart point',async({page})=>{
   const {data,errors}=await fixture(page);
   await login(page);

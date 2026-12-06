@@ -24,14 +24,37 @@ export function saveSession(value: Session | null) {
     else sessionStorage.removeItem(sessionKey);
   } catch { /* The in-memory session remains available. */ }
 }
+// Use AbortController rather than the newer AbortSignal.timeout/any helpers:
+// some mobile browsers have fetch and AbortController without those helpers.
+async function withDeadline<T>(ms: number, run: (signal: AbortSignal) => Promise<T>, parent?: AbortSignal | null) {
+  const controller = new AbortController();
+  const abort = () => controller.abort();
+  if (parent?.aborted) abort();
+  parent?.addEventListener('abort',abort,{ once:true });
+  const timer = globalThis.setTimeout(abort,ms);
+  try { return await run(controller.signal); }
+  finally {
+    globalThis.clearTimeout(timer);
+    parent?.removeEventListener('abort',abort);
+  }
+}
 async function auth(path: string, body: object) {
-  const response = await fetch(supabase + '/auth/v1/' + path, {
-    method:'POST', headers:{ apikey:publishable,'Content-Type':'application/json' },
-    body:JSON.stringify(body), cache:'no-store', signal:AbortSignal.timeout(15000),
+  const response = await withDeadline(15000,async signal => {
+    try {
+      return await fetch(supabase + '/auth/v1/' + path,{
+        method:'POST',headers:{apikey:publishable,'Content-Type':'application/json'},
+        body:JSON.stringify(body),cache:'no-store',signal,
+      });
+    } catch (error) {
+      if (signal.aborted) throw new ApiError(0,'AUTH_TIMEOUT','Сервер входа не ответил вовремя. Попробуйте ещё раз.');
+      if (error instanceof TypeError) throw new ApiError(0,'AUTH_UNREACHABLE','Не удалось связаться с сервером входа. Попробуйте открыть MAKAK FIT в другом браузере или сменить сеть.');
+      throw error;
+    }
   });
   const result = await response.json().catch(() => null);
   if (!response.ok) {
     const message = result?.error_code === 'email_not_confirmed' ? 'Подтвердите адрес почты перед входом.'
+      : response.status >= 500 ? 'Сервер входа временно недоступен. Попробуйте позже.'
       : response.status === 429 ? 'Слишком много попыток. Попробуйте позже.'
       : path.startsWith('token') ? 'Не удалось войти. Проверьте почту и пароль.' : 'Регистрация сейчас недоступна. Проверьте введённые данные.';
     throw new ApiError(response.status,result?.error_code ?? 'AUTH_FAILED',message);
@@ -53,7 +76,7 @@ export function recoverEmailSession() {
 export async function signOut() {
   const token = session?.access_token;
   saveSession(null);
-  if (token) await fetch(supabase + '/auth/v1/logout?scope=local',{method:'POST',headers:{apikey:publishable,Authorization:'Bearer '+token},signal:AbortSignal.timeout(5000)}).catch(()=>undefined);
+  if (token) await withDeadline(5000, signal => fetch(supabase + '/auth/v1/logout?scope=local',{method:'POST',headers:{apikey:publishable,Authorization:'Bearer '+token},signal})).catch(()=>undefined);
 }
 async function access(force: boolean) {
   if (!session) throw new ApiError(401,'AUTH_REQUIRED','Войдите в профиль.');
@@ -107,9 +130,7 @@ export async function storageRequest(path: string, init: RequestInit = {}) {
     const headers = new Headers(init.headers);
     headers.set('apikey',publishable);
     headers.set('Authorization','Bearer '+await access(force));
-    const timeout=AbortSignal.timeout(25000);
-    return fetch(supabase+'/storage/v1/'+path,{...init,headers,cache:'no-store',
-      signal:init.signal?AbortSignal.any([init.signal,timeout]):timeout});
+    return withDeadline(25000, signal => fetch(supabase+'/storage/v1/'+path,{...init,headers,cache:'no-store',signal}),init.signal);
   };
   let response=await request(false);
   if(response.status===401&&session)response=await request(true);
