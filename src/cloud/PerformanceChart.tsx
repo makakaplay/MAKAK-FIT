@@ -6,7 +6,7 @@ export type Point = { date: string; value: number | null; href?: string };
 export type ChartMode = 'line' | 'bars' | 'combined' | 'scatter' | 'heat' | 'horizontal' | 'ring';
 type Secondary = { title: string; unit: string; points: Point[] };
 type Props = { title: string; points: Point[]; unit?: string; second?: Secondary; mode?: ChartMode;
-  method?: 'sum' | 'mean' | 'last'; dayLinks?: boolean };
+  method?: 'sum' | 'mean' | 'last'; dayLinks?: boolean; tone?: 'violet'|'cyan'|'green'|'gold' };
 type Mark = { id: string; point: Point; extra?: Point; x: number; y: number | null; y2: number | null };
 const W = 680, H = 205, L = 55, R = 20, T = 15, B = 27;
 const graphWidth = W - L - R, graphHeight = H - T - B;
@@ -45,7 +45,7 @@ function line(marks: Mark[], key: 'y' | 'y2') {
   }).join(' ');
 }
 
-export function Chart({title,points,unit='',second,method='mean',mode='line',dayLinks=false}:Props) {
+export function Chart({title,points,unit='',second,method='mean',mode='line',dayLinks=false,tone}:Props) {
   const heading = useId();
   const [picked,setPicked] = useState('');
   const [zoom,setZoom] = useState(false);
@@ -75,7 +75,7 @@ export function Chart({title,points,unit='',second,method='mean',mode='line',day
     return `${colors[index%colors.length]} ${from}% ${angle}%`;
   }) : [];
   const href = selection?.point.href ?? (dayLinks && selection && /^\d{4}-\d{2}-\d{2}$/.test(selection.point.date) ? '#calendar?date='+selection.point.date : undefined);
-  return <section className="panel cf-chart" aria-labelledby={heading}>
+  return <section className="panel cf-chart" data-chart-tone={tone} aria-labelledby={heading}>
     <div className="row between cf-wrap"><h3 id={heading}>{title}</h3>{unit&&<span className="cf-chart-unit">{unit}</span>}</div>
     {!observed.length ? <div className="cf-chart-empty"><Activity size={21}/><span>Нет данных</span></div> : <>
       {mode==='heat'||mode==='horizontal' ? <div className={mode==='heat'?'cf-heat':'cf-horizontal'}>

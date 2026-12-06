@@ -260,3 +260,115 @@ a.cf-stat:hover { border-color:var(--accent); }
   .cf-content-home .cf-period .field { flex:1 1 124px; }
   .cf-home-progress .cf-chart { min-height:0; }
 }
+
+/* Focused diary navigation and quiet motion. Scroll remains vertical on touch. */
+.cf-diary-rail {
+  display:grid; gap:.68rem; min-width:0; padding:clamp(.65rem,1.3vw,1.1rem); border:1px solid var(--line); border-radius:20px;
+  background:linear-gradient(126deg,color-mix(in srgb,var(--panel),var(--accent) 6%),var(--surface) 72%);
+}
+.cf-diary-rail-head,.cf-diary-rail-controls { display:flex; align-items:center; gap:.55rem; }
+.cf-diary-rail-head { justify-content:space-between; }
+.cf-diary-kicker { color:var(--accent-text); font-size:.65rem; font-weight:820; letter-spacing:.13em; }
+.cf-diary-hint { color:var(--muted); font-size:.74rem; margin-top:.15rem!important; }
+.cf-diary-track {
+  flex:1; min-width:0; isolation:isolate; display:grid; grid-template-columns:repeat(var(--diary-size),minmax(0,1fr));
+  position:relative; border-radius:14px; border:1px solid var(--line); background:var(--bg); touch-action:pan-y;
+}
+.cf-diary-track::before {
+  content:""; position:absolute; z-index:-1; inset:3px auto 3px 3px; width:calc((100% - 6px) / var(--diary-size)); border-radius:11px;
+  background:linear-gradient(125deg,color-mix(in srgb,var(--panel),var(--accent) 20%),var(--panel));
+  border:1px solid color-mix(in srgb,var(--accent),var(--line) 33%); box-shadow:0 6px 16px #0002;
+  transform:translateX(calc(var(--diary-index) * 100% + var(--diary-offset))); transition:transform .28s cubic-bezier(.22,.8,.25,1);
+}
+.cf-diary-chip { appearance:none; border:0; background:none; color:var(--text); text-align:left; cursor:pointer; display:flex; align-items:center; justify-content:center;
+  gap:.58rem; min-width:0; padding:.46rem .58rem; height:56px; border-radius:12px; }
+.cf-diary-chip:focus-visible { outline:2px solid var(--chart-accent); outline-offset:-3px; }
+.cf-diary-mark { display:grid; place-items:center; flex:0 0 34px; height:34px; border-radius:10px; font-size:.84rem; font-weight:900;
+  color:var(--accent-text); background:color-mix(in srgb,var(--accent),var(--panel) 75%); }
+.cf-diary-chip:nth-of-type(even) .cf-diary-mark { color:color-mix(in srgb,var(--cyan),var(--text) 45%); background:color-mix(in srgb,var(--cyan),var(--panel) 88%); }
+.cf-diary-names { display:grid; min-width:0; line-height:1.15; gap:.17rem; }
+.cf-diary-names strong,.cf-diary-names small { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.cf-diary-names strong { font-size:.88rem; }
+.cf-diary-names small { font-size:.66rem; }
+.cf-diary-arrow { min-width:42px; min-height:42px; padding:.4rem; }
+.cf-diary-rail-head .cf-duo-link { flex:none; min-height:40px; padding-inline:.55rem; font-size:.76rem; }
+.cf-profile-arrival { min-width:0; animation:cf-profile-arrive .24s cubic-bezier(.2,.72,.26,1) both; }
+@keyframes cf-profile-arrive { from { opacity:.64; transform:translateX(calc(var(--diary-direction,1) * 9px)); } to { opacity:1; transform:none; } }
+.cf-content-home .cf-hero { min-height:clamp(170px,19vw,240px); }
+.cf-content-home .cf-hero-content { padding-block:clamp(1rem,2.7vw,2rem); }
+.cf-content-home .cf-home-layout { display:flex; align-items:center; justify-content:flex-end; }
+.cf-home-metrics>.cf-stat { position:relative; border-color:color-mix(in srgb,var(--line),var(--accent) 12%); }
+.cf-home-metrics>.cf-stat strong { font-weight:800; }
+.cf-home-metrics>.cf-stat:nth-of-type(2) svg { color:color-mix(in srgb,var(--cyan),var(--text) 30%); }
+.cf-home-metrics>.cf-stat:nth-of-type(3) svg { color:color-mix(in srgb,var(--cyan),var(--text) 22%); }
+.cf-home-metrics>.cf-stat:nth-of-type(4) svg { color:color-mix(in srgb,var(--green),var(--text) 38%); }
+.cf-home-metrics>.cf-stat:nth-of-type(5) svg { color:color-mix(in srgb,var(--warning),var(--text) 35%); }
+.cf-app .cf-bottom { z-index:20; }
+@media(hover:hover) {
+  .cf-home-metrics>a.cf-stat { transition:transform .16s ease, box-shadow .16s ease, border-color .16s ease; }
+  .cf-home-metrics>a.cf-stat:hover { transform:translateY(-2px); box-shadow:0 10px 24px #0002; }
+}
+@media(max-width:600px) {
+  .cf-diary-arrow { display:none!important; }
+  .cf-diary-rail { border-radius:16px; }
+  .cf-diary-chip { padding-inline:.4rem; gap:.35rem; }
+  .cf-diary-mark { flex-basis:27px; height:27px; }
+  .cf-diary-names small { font-size:.61rem; }
+  .cf-content-home .cf-period .field { max-width:none; }
+  .cf-content-home .cf-period-dates { padding-top:.35rem; }
+}
+@media(prefers-reduced-motion:reduce) {
+  .cf-diary-track::before,.cf-home-metrics>a.cf-stat { transition:none; }
+  .cf-profile-arrival { animation:none; }
+  .cf-home-metrics>a.cf-stat:hover { transform:none; }
+}
+.cf-duo-route .cf-duo-back { display:flex; gap:.45rem; align-items:center; width:fit-content; font-size:.86rem; }
+.cf-duo-intro {
+  display:flex; justify-content:space-between; align-items:center; gap:1rem; padding:clamp(1.05rem,3vw,2.1rem); border-radius:20px; border:1px solid var(--line);
+  background:radial-gradient(ellipse at 87% 1%,color-mix(in srgb,var(--cyan),transparent 90%),transparent 65%),linear-gradient(125deg,color-mix(in srgb,var(--accent),var(--panel) 79%),var(--surface) 68%);
+}
+.cf-duo-intro h1 { margin:.5rem 0 .45rem; font-size:clamp(1.65rem,5vw,3.15rem); letter-spacing:-.06em; line-height:1.04; }
+.cf-duo-intro p:not(.cf-diary-kicker) { color:var(--muted); line-height:1.5; }
+.cf-duo-intro .cf-diary-kicker { display:flex; align-items:center; gap:.5rem; }
+.cf-duo-period { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:.8rem; }
+.cf-duo-period-meta { display:flex; gap:.65rem; align-items:center; }
+.cf-duo-period-meta svg,.cf-duo-empty>svg { color:var(--chart-accent); }
+.cf-duo-period-meta h2 { font-size:1rem; }
+.cf-duo-period-meta p { color:var(--muted); font-size:.83rem; }
+.cf-duo-calendar { flex:1 0 100%; display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:.65rem; }
+.cf-duo-calendar input,.cf-duo-calendar .field { width:100%; min-width:0; }
+.cf-duo-empty,.cf-duo-error { display:grid; justify-items:start; gap:.8rem; align-content:start; }
+.cf-duo-empty p { color:var(--muted); }
+@media(max-width:600px) {
+  .cf-duo-period { align-items:flex-start; flex-direction:column; }
+  .cf-duo-calendar { width:100%; }
+  .cf-duo-period .cf-tabs button { padding-inline:.58rem; }
+}
+.cf-chart[data-chart-tone=cyan] { --series-accent:color-mix(in srgb,var(--cyan),var(--text) 23%); }
+.cf-chart[data-chart-tone=green] { --series-accent:color-mix(in srgb,var(--green),var(--text) 26%); }
+.cf-chart[data-chart-tone=gold] { --series-accent:color-mix(in srgb,var(--warning),var(--text) 25%); }
+.cf-chart[data-chart-tone=violet] { --series-accent:var(--chart-accent); }
+.cf-home-progress .cf-chart {
+  border-color:color-mix(in srgb,var(--series-accent,var(--accent)),var(--line) 79%);
+  background:linear-gradient(180deg,color-mix(in srgb,var(--series-accent,var(--accent)),var(--panel) 95%),var(--panel) 65%);
+}
+.cf-chart[data-chart-tone] .cf-line { stroke:var(--series-accent); }
+.cf-chart[data-chart-tone] .cf-dot { fill:var(--series-accent); }
+.cf-chart[data-chart-tone] .cf-guide { stroke:var(--series-accent); }
+.cf-chart[data-chart-tone] .cf-svg-bar { fill:var(--series-accent); }
+.cf-chart[data-chart-tone] .cf-svg-bar.picked { filter:drop-shadow(0 2px 6px color-mix(in srgb,var(--series-accent),transparent 66%)); }
+.cf-home-progress .cf-plot { animation:cf-chart-arrive .25s ease-out both; }
+@keyframes cf-chart-arrive { from { opacity:.55; } to { opacity:1; } }
+.cf-app .nav-link { transition:color .16s ease,background-color .16s ease; }
+.cf-app .nav-link svg { transition:transform .19s cubic-bezier(.15,.82,.22,1); }
+.cf-app .nav-link.current svg { transform:scale(1.09); }
+@media(prefers-reduced-motion:reduce) {
+  .cf-home-progress .cf-plot { animation:none; }
+  .cf-app .nav-link,.cf-app .nav-link svg,.cf-svg-bar { transition:none; }
+  .cf-app .nav-link.current svg { transform:none; }
+}
+.cf-home-rail-wrap { width:100%; max-width:1680px; padding:1rem clamp(1.05rem,3vw,2.4rem) 0; margin-inline:auto; }
+@media(max-width:600px) {
+  .cf-duo-period .cf-tabs { width:100%; display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:.28rem; }
+  .cf-duo-period .cf-tabs button { font-size:.72rem; white-space:nowrap; padding-inline:.25rem; min-width:0; }
+}

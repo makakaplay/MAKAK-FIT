@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState, type CSSProperties, type FormEvent } from 'react';
 import { BarChart3, CalendarDays, Droplet, Dumbbell, HeartPulse, History, House, Moon, Plus, RefreshCw, Scale, Settings, ShieldCheck, UserRound, Utensils } from 'lucide-react';
 import { art, Brand, defaultSettings, useTheme, type Settings as ProfileSettings } from '../profile';
 import { RouteBoundary } from '../RouteBoundary';
@@ -10,10 +10,12 @@ import { Records, Empty } from './CloudRecords';
 import type { Report } from './CloudAnalytics';
 import type { Cursor, HistoryResult } from './CloudCalendar';
 import { formatRange, getRange, labels, periods, stampLabel, type Period, type Range } from './presentation';
+import { ProfileRail } from './ProfileRail';
 import { CloudConsent } from './CloudConsent';
 import { profilePreferences, savePreferences } from './preferences';
 import './cloud.css';
 
+const DuoRoute = lazy(()=>import('./DuoRoute'));
 const CloudSettings = lazy(()=>import('./CloudSettings').then(module=>({default:module.CloudSettings})));
 const Overview = lazy(()=>import('./CloudAnalytics').then(module=>({default:module.Overview})));
 const Health = lazy(()=>import('./CloudAnalytics').then(module=>({default:module.Health})));
@@ -38,9 +40,9 @@ const desktop = [
 const health = [
   ['nutrition','Питание',Utensils],['body','Тело',Scale],['recovery','Восстановление',HeartPulse],['sleep','Сон',Moon],['water','Вода',Droplet],
 ] as const;
-type Page = typeof desktop[number]['id'] | typeof health[number][0] | 'workout' | 'exercise';
-const pageIds = new Set<string>([...desktop.map(row=>row.id),...health.map(row=>row[0]),'workout','exercise','health','settings']);
-const titles:Record<Page,string> = {home:'Главная',workouts:'Тренировочный центр',exercise:'Аналитика упражнения',workout:'Тренировка',nutrition:'Питание',body:'Параметры тела',
+type Page = typeof desktop[number]['id'] | typeof health[number][0] | 'workout' | 'exercise' | 'compare';
+const pageIds = new Set<string>([...desktop.map(row=>row.id),...health.map(row=>row[0]),'workout','exercise','health','settings','compare']);
+const titles:Record<Page,string> = {compare:'Сравнение профилей',home:'Главная',workouts:'Тренировочный центр',exercise:'Аналитика упражнения',workout:'Тренировка',nutrition:'Питание',body:'Параметры тела',
   recovery:'Восстановление',sleep:'Сон',water:'Вода',analytics:'Расширенная аналитика',calendar:'Календарь',history:'История записей',profile:'Профиль и настройки'};
 function route(hash: string): Page {
   const value=hash.slice(1).split('?')[0];
@@ -93,7 +95,7 @@ function Navigation({items,active,label,className}:{items:readonly {id:string;la
   return <nav className={className} aria-label={label}>{items.map(({id,label,icon:Icon})=><a key={id} href={'#'+id} className={'nav-link'+(id===active?' current':'')} aria-current={id===active?'page':undefined}><Icon size={20}/><span>{label}</span></a>)}</nav>;
 }
 
-function FitContent({page,params,profile,managedProfile,rev,refresh,exit,signedOut,settings,onPreferences}:{page:Page;params:URLSearchParams;profile:CloudProfile;managedProfile?:CloudProfile;rev:number;
+function FitContent({page,params,profile,managedProfile,direction,rev,refresh,exit,signedOut,settings,onPreferences}:{page:Page;params:URLSearchParams;profile:CloudProfile;managedProfile?:CloudProfile;direction:number;rev:number;
   refresh:()=>void;exit:()=>void;signedOut:()=>void;settings:ProfileSettings;onPreferences:(patch:Partial<ProfileSettings>)=>void}) {
   const calendar=page==='calendar';
   const direct=page==='workout';
@@ -269,6 +271,7 @@ function FitContent({page,params,profile,managedProfile,rev,refresh,exit,signedO
       </div>
       {!valid&&<p className="cf-alert" role="alert">Начальная дата позже конечной.</p>}
       {manualCompare&&compareFrom&&compareTo&&compareFrom>compareTo&&<p className="cf-alert" role="alert">Проверьте даты сравнения.</p>}
+      {page==='analytics'&&<div className="row cf-wrap"><a className="btn cf-duo-link" href="#compare"><BarChart3 size={17}/> Сравнить профили</a></div>}
       {page==='history'&&<form className="panel cf-period" onSubmit={event=>{event.preventDefault();setSearch(query.trim());}}>
         <label className="field">Категория<select value={category} onChange={event=>setCategory(event.target.value as Saved['type']|'')}><option value="">Все</option>{Object.entries(labels).filter(([type])=>profile.read.includes(type)).map(([type,label])=><option key={type} value={type}>{label}</option>)}</select></label>
         <label className="field">Поиск<input type="search" value={query} maxLength={200} onChange={event=>{setQuery(event.target.value);if(!event.target.value)setSearch('');}}/></label><button className="btn">Найти</button>
@@ -277,9 +280,9 @@ function FitContent({page,params,profile,managedProfile,rev,refresh,exit,signedO
       {(error||dailyError)&&<div className="panel row between cf-wrap" role="alert"><span>{error||dailyError}</span><button className="btn" onClick={refresh}>Повторить</button></div>}
       {loading&&!visibleReport&&!visibleHistory&&<Skeleton/>}
       {visibleReport&&(
-        page==='home'?<Overview report={visibleReport} profile={profile} changed={refresh} periodLabel={formatRange({from,to})}
+        page==='home'?<div className="cf-profile-arrival" style={{'--diary-direction':direction} as CSSProperties}><Overview report={visibleReport} profile={profile} changed={refresh} periodLabel={formatRange({from,to})}
           today={matchingDay?.data??null} next={next?.key===profile.id?next.data:null} previous={related} weekStart={weekStart}
-          weekCount={needsWeek&&weekCount?.key===today?weekCount.count:null}/>:
+          weekCount={needsWeek&&weekCount?.key===today?weekCount.count:null}/></div>:
         page==='workouts'||page==='exercise'?<Training report={visibleReport} profile={profile} previous={related} exercise={page==='exercise'?params.get('key')??undefined:undefined}/>:
         page==='analytics'?<General report={visibleReport} comparison={related} profile={profile}/>:
         isHealth?<Health report={visibleReport} comparison={related} section={page} dayReport={matchingDay?.data??null} dayRows={matchingDay?.rows??[]} day={day} setDay={setDay} profile={profile} changed={refresh}/>:null)}
@@ -302,6 +305,8 @@ export function CloudApp({applyUpdate}:{applyUpdate:(()=>void)|null}) {
   const params=new URLSearchParams(url.split('?')[1]);
   const [profiles,setProfiles]=useState<CloudProfile[]>([]);
   const [active,setActive]=useState('');
+  const [direction,setDirection]=useState(1);
+  const [profileNotice,setProfileNotice]=useState('');
   const [rev,setRev]=useState(0);
   const [error,setError]=useState('');
   const [online,setOnline]=useState(navigator.onLine);
@@ -309,6 +314,18 @@ export function CloudApp({applyUpdate}:{applyUpdate:(()=>void)|null}) {
   const [preferences,setPreferences]=useState<{profile:string;settings:ProfileSettings}>();
   const mine=profiles.find(row=>row.own);
   const profile=(online?profiles.find(row=>row.id===active):undefined)??mine;
+  const orderedProfiles=[...(mine?[mine]:[]),...profiles.filter(item=>!item.own).sort((a,b)=>Number(!!b.managed)-Number(!!a.managed)||a.id.localeCompare(b.id))];
+  const comparisonOther=orderedProfiles.find(item=>!item.own);
+  function selectProfile(id:string) {
+    if(id===profile?.id||!orderedProfiles.some(p=>p.id===id))return;
+    if(document.querySelector('.cf-editor')) {
+      setProfileNotice('Сначала сохрани или закрой запись, затем переключи дневник.');
+      return;
+    }
+    setProfileNotice('');
+    setDirection(orderedProfiles.findIndex(p=>p.id===id)>=orderedProfiles.findIndex(p=>p.id===profile?.id)?1:-1);
+    setActive(id);
+  }
   const settings=profile?(preferences?.profile===profile.id?preferences.settings:profilePreferences(profile.id)):defaultSettings;
   useTheme(settings);
   const refresh=useCallback(()=>setRev(value=>value+1),[]);
@@ -316,7 +333,7 @@ export function CloudApp({applyUpdate}:{applyUpdate:(()=>void)|null}) {
   const exit=useCallback(()=>{void signOut();expired();},[expired]);
   useEffect(()=>{
     recoverEmailSession();
-    const changed=()=>{setUrl(location.hash);window.scrollTo(0,0);};
+    const changed=()=>{setUrl(location.hash);setProfileNotice('');window.scrollTo(0,0);};
     const network=()=>{setOnline(navigator.onLine);if(navigator.onLine)refresh();else setProfiles(rows=>rows.filter(row=>row.own));};
     const visible=()=>{if(document.visibilityState==='visible'&&navigator.onLine)refresh();};
     window.addEventListener('hashchange',changed);window.addEventListener('focus',visible);
@@ -345,7 +362,7 @@ export function CloudApp({applyUpdate}:{applyUpdate:(()=>void)|null}) {
   if(!signed)return <Auth signed={()=>{setSigned(true);refresh();}}/>;
   const authorization=new URLSearchParams(location.search).get('authorize');
   if(authorization&&mine)return <CloudConsent id={authorization} account={mine.name} exit={exit}/>;
-  const desktopTab=page==='exercise'||page==='workout'?'workouts':page==='water'||page==='sleep'?'recovery':page;
+  const desktopTab=page==='compare'?'analytics':page==='exercise'||page==='workout'?'workouts':page==='water'||page==='sleep'?'recovery':page;
   const mobileTab=desktopTab==='body'||desktopTab==='recovery'?'profile':desktopTab;
   function changeTheme(patch:Partial<ProfileSettings>) {
     if(!profile)return;
@@ -365,11 +382,12 @@ export function CloudApp({applyUpdate}:{applyUpdate:(()=>void)|null}) {
         <div className="row cf-top-links"><a href="#calendar" className="btn" aria-label="Календарь"><CalendarDays size={18}/></a>
           <a href="#history" className="btn" aria-label="История записей"><History size={18}/></a></div>
         <div className="row cf-profile-control">
-          {profile&&<label className="field"><span className="cf-sr">Активный профиль</span><select aria-label="Активный профиль" value={profile.id} onChange={event=>setActive(event.target.value)}>{profiles.map(row=><option key={row.id} value={row.id}>{row.name}</option>)}</select></label>}
+          {profile&&<label className="field"><span className="cf-sr">Активный профиль</span><select aria-label="Активный профиль" value={profile.id} onChange={event=>selectProfile(event.target.value)}>{orderedProfiles.map(row=><option key={row.id} value={row.id}>{row.name}</option>)}</select></label>}
           <a className="top-avatar" href="#profile" aria-label="Настройки профиля"><img alt="" src={art('emblem')}/></a>
         </div>
       </header>
-      {(!online||error||applyUpdate)&&<div className="cf-banner row cf-wrap" role="status">
+      {(!online||error||applyUpdate||profileNotice)&&<div className="cf-banner row cf-wrap" role="status">
+        {profileNotice&&<span>{profileNotice}</span>}
         {!online&&<span>Соединение потеряно. При подключении записи обновятся.</span>}
         {error&&<><span>{error}</span><button className="btn" onClick={refresh}>Повторить</button></>}
         {applyUpdate&&<button className="btn" onClick={()=>{
@@ -378,9 +396,14 @@ export function CloudApp({applyUpdate}:{applyUpdate:(()=>void)|null}) {
         }}>Обновить приложение</button>}
         {applyUpdate&&updateNotice&&<span>{updateNotice}</span>}
       </div>}
+      {profile&&page==='home'&&<div className="cf-home-rail-wrap">
+        <ProfileRail profiles={orderedProfiles} active={profile.id} select={selectProfile}/>
+      </div>}
       {profile?<RouteBoundary resetKey={profile.id+url} home={()=>{location.hash='home';}}>
-        <Suspense fallback={<div className="app-content"><Skeleton label="Загрузка раздела"/></div>}><FitContent page={page} params={params} profile={profile} managedProfile={profiles.find(row=>row.managed)}
-          key={JSON.stringify([profile.id,profile.own,profile.managed,profile.read,profile.write])} rev={rev} refresh={refresh} exit={exit} signedOut={expired} settings={settings} onPreferences={changeTheme}/></Suspense>
+        <Suspense fallback={<div className="app-content"><Skeleton label="Загрузка раздела"/></div>}>{page==='compare'&&mine
+          ?<DuoRoute owner={mine} other={comparisonOther} rev={rev} refresh={refresh}/>
+          :<FitContent page={page} params={params} profile={profile} managedProfile={profiles.find(row=>row.managed)} direction={direction}
+          key={JSON.stringify([profile.id,profile.own,profile.managed,profile.read,profile.write])} rev={rev} refresh={refresh} exit={exit} signedOut={expired} settings={settings} onPreferences={changeTheme}/>}</Suspense>
       </RouteBoundary>:<div className="app-content">{error?<><Empty>Профили недоступны.</Empty><button className="btn" onClick={exit}>Выйти</button></>:<Skeleton label="Загрузка профилей"/>}</div>}
     </div>
     <Navigation items={mobile} active={mobileTab} className="bottom-nav cf-bottom" label="Быстрая навигация"/>

@@ -64,11 +64,11 @@ export function Intelligence({report,previous,brief=false}: { report: Report; pr
 const widgets = { metrics:'Показатели', progress:'Динамика', training:'Тренировки и рекорды', intelligence:'MAKAK Intelligence', records:'Последние записи' } as const;
 const widgetIds = Object.keys(widgets) as (keyof typeof widgets)[];
 const homeTrends = [
-  {id:'kcal', tab:'Питание', title:'Калорийность по дням', unit:'ккал', scope:'meal', mode:'bars', method:'sum'},
-  {id:'sleep', tab:'Сон', title:'Продолжительность сна', unit:'мин', scope:'sleep', mode:'line', method:'mean'},
-  {id:'volume', tab:'Тренировки', title:'Тренировочный объём', unit:'кг × повт.', scope:'workout', mode:'bars', method:'sum'},
-  {id:'weight', tab:'Вес', title:'Динамика веса', unit:'кг', scope:'body_weight', mode:'line', method:'last'},
-  {id:'water', tab:'Вода', title:'Жидкость по дням', unit:'мл', scope:'water', mode:'bars', method:'sum'},
+  {id:'kcal', tab:'Питание', title:'Калорийность по дням', unit:'ккал', scope:'meal', tone:'violet', mode:'bars', method:'sum'},
+  {id:'sleep', tab:'Сон', title:'Продолжительность сна', unit:'мин', scope:'sleep', tone:'cyan', mode:'line', method:'mean'},
+  {id:'volume', tab:'Тренировки', title:'Тренировочный объём', unit:'кг × повт.', scope:'workout', tone:'green', mode:'bars', method:'sum'},
+  {id:'weight', tab:'Вес', title:'Динамика веса', unit:'кг', scope:'body_weight', tone:'gold', mode:'line', method:'last'},
+  {id:'water', tab:'Вода', title:'Жидкость по дням', unit:'мл', scope:'water', tone:'cyan', mode:'bars', method:'sum'},
 ] as const;
 type Widget = keyof typeof widgets;
 type Layout = { order: Widget[]; hidden: Widget[] };
@@ -124,7 +124,7 @@ export function Overview({report,profile,changed,periodLabel,today,next,previous
       <div className="row between cf-wrap"><div><h2>Динамика</h2><small>{periodLabel}</small></div><a href="#analytics">Все графики <ArrowRight size={16}/></a></div>
       {trend?<div className={'cf-home-grid'+(allowed('meal')?'':' cf-full-trend')}><div className="stack cf-trend">
         <div className="cf-tabs cf-trend-tabs" role="group" aria-label="Показатель главного графика">{trends.map(row=><button type="button" className="btn" aria-pressed={trend.id===row.id} key={row.id} onClick={()=>setMetric(row.id)}>{row.tab}</button>)}</div>
-        <Chart key={trend.id} title={trend.title} mode={trend.mode} points={series(report,trend.id)} unit={trend.unit} method={trend.method} dayLinks/>
+        <Chart key={trend.id} title={trend.title} mode={trend.mode} points={series(report,trend.id)} unit={trend.unit} method={trend.method} tone={trend.tone} dayLinks/>
       </div>{allowed('meal')&&<Macro values={{protein:day?.protein??null,fat:day?.fat??null,carbs:day?.carbs??null}} caption="Сегодня"/>}</div>:<p className="cf-empty">Нет доступных показателей для графика.</p>}
     </section>,
     training:allowed('workout')?<div className="cf-home-grid cf-home-training">

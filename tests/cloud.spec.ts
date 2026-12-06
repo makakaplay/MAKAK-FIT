@@ -245,3 +245,75 @@ test('creates an isolated second diary without signup, then shows its own record
   await expect(page.getByLabel('Активный профиль').locator('option',{hasText:'Второй профиль'})).toHaveCount(1);
   expect(errors).toEqual([]);
 });
+
+test('switches with a mobile swipe and compares the same dates for two private diaries',async({browser},info)=>{
+  const context=await browser.newContext({viewport:{width:360,height:800},hasTouch:true,isMobile:true});
+  const page=await context.newPage();
+  const {data,errors,managed}=await fixture(page);
+  await login(page);
+  await navigate(page,'profile','Профиль и настройки');
+  const diary=page.locator('form').filter({has:page.getByRole('heading',{name:'Второй дневник без аккаунта'})});
+  await diary.getByLabel('Имя второго профиля').fill('Второй профиль');
+  await diary.getByRole('checkbox',{name:/Человек согласен/}).check();
+  await diary.getByRole('button',{name:'Добавить второй дневник'}).click();
+  await expect(page.getByText('Второй дневник сохранён. Переключиться можно вверху страницы.')).toBeVisible();
+  for(let offset=0;offset<7;offset++){
+    const date=shiftDay('2026-12-06',-offset);
+    data.push(record('meal',{name:'Запись второго профиля',meal:'Обед',kcal:275+offset*63,protein:24,fat:18,carbs:64},date+'T09:10:00Z',managed));
+    data.push(record('sleep',{kind:'night',start:shiftDay(date,-1)+'T21:15:00Z',end:date+'T05:30:00Z',minutes:380+offset*24,quality:7},date+'T05:30:00Z',managed));
+  }
+  data.push(record('workout',{title:'Тренировка второго профиля',status:'finished',duration_seconds:3200,exercises:[]},'2026-12-06T08:20:00Z',managed));
+  await navigate(page,'home','Главная');
+  const keys=page.getByRole('group',{name:'Переключение дневников'});
+  const box=await keys.boundingBox();
+  expect(box).not.toBeNull();
+  const {x,y,width,height}=box!;
+  const cdp=await context.newCDPSession(page);
+  await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:x+width*.8,y:y+height*.5}]});
+  await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:x+width*.45,y:y+height*.5}]});
+  await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:x+width*.18,y:y+height*.5}]});
+  await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+  await expect(page.getByRole('heading',{name:'Второй профиль',exact:true})).toBeVisible();
+  await expect(page.getByRole('link',{name:/Калории сегодня/})).toContainText('275');
+  await expect(keys.getByRole('button',{name:/Второй профиль/})).toHaveAttribute('aria-pressed','true');
+  await keys.getByRole('button',{name:/Второй профиль/}).focus();
+  await page.keyboard.press('ArrowLeft');
+  await expect(page.getByRole('heading',{name:'Привет, Алексей',exact:true})).toBeVisible();
+  await expect(keys.getByRole('button',{name:/Алексей/})).toBeFocused();
+  await page.getByRole('link',{name:'Сравнить',exact:true}).click();
+  await expect(page.getByRole('heading',{name:'Сравнение профилей',exact:true}).first()).toBeVisible();
+  await expect(page.getByRole('button',{name:'Калории',exact:true})).toBeVisible();
+  await expect(page.getByRole('button',{name:'Тренировки',exact:true})).toBeVisible();
+  await expect(page.getByRole('button',{name:'Сон',exact:true})).toBeVisible();
+  await expect(page.getByText('30.11.2026 – 06.12.2026',{exact:true}).first()).toBeVisible();
+  await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(361);
+  await page.screenshot({path:info.outputPath('comparison-mobile.png'),fullPage:true,animations:'disabled'});
+  await page.getByRole('button',{name:'Сон',exact:true}).click();
+  await page.getByRole('button',{name:'30 дней',exact:true}).click();
+  await expect(page.getByText('07.11.2026 – 06.12.2026',{exact:true}).first()).toBeVisible();
+  await expect(page.getByRole('button',{name:'Тренировки',exact:true})).toBeVisible();
+  await page.getByRole('button',{name:'Тренировки',exact:true}).click();
+  await page.getByRole('button',{name:'Свои даты',exact:true}).click();
+  await page.getByLabel('С даты',{exact:true}).fill('2026-12-07');
+  await expect(page.getByRole('alert')).toContainText('правильном порядке');
+  await page.setViewportSize({width:1440,height:1000});
+  await page.getByRole('button',{name:'7 дней',exact:true}).click();
+  await page.getByRole('button',{name:'Сон',exact:true}).click();
+  await expect(page.getByRole('group',{name:'График по датам: Сон'})).toBeVisible();
+  await page.emulateMedia({reducedMotion:'reduce'});
+  const animations=await page.locator('.cf-duo-column').evaluateAll(elements=>elements.map(node=>getComputedStyle(node).animationName));
+  expect(animations.length).toBeGreaterThan(0);
+  expect(animations.every(name=>name==='none')).toBe(true);
+  await page.screenshot({path:info.outputPath('comparison-desktop.png'),fullPage:true,animations:'disabled'});
+  expect(errors).toEqual([]);
+  await context.close();
+});
+
+test('comparison without shared metrics gives a helpful private empty state',async({page})=>{
+  const {errors}=await fixture(page);
+  await login(page);
+  await page.getByRole('link',{name:'Сравнить',exact:true}).click();
+  await expect(page.getByRole('heading',{name:'Нет общих доступных показателей'})).toBeVisible();
+  await expect(page.getByRole('button',{name:'Калории',exact:true})).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
