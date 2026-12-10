@@ -66,6 +66,21 @@ self.addEventListener('fetch', event => {
       const oldAsset = older && await (await caches.open(older)).match(request, { ignoreVary: true });
       if (oldAsset) return oldAsset;
     }
+    // These optional public assets are omitted from install to keep the cloud shell light.
+    // Once used, retain only the known local exercise files in this release's cache.
+    const relativeAsset = request.url.slice(scope.length);
+    const exerciseImage = /^exercises\\/(?:motion-previews|motion-frame-[0-5]|muscle-groups)\\.webp$/.test(relativeAsset);
+    const exerciseScene = /^assets\\/scene-[A-Za-z0-9_-]+\\.js$/.test(relativeAsset);
+    if (!classic && !request.headers.has('Range') && (exerciseImage || exerciseScene)) {
+      const response = await fetch(request);
+      const contentType = response.headers.get('content-type') || '';
+      const correctType = exerciseImage ? contentType.startsWith('image/webp') : /javascript|ecmascript/.test(contentType);
+      if (response.status === 200 && response.type === 'basic' && !response.redirected && correctType) {
+        try { await cache.put(request, response.clone()); }
+        catch { /* A full or disabled cache must not break the on-line view. */ }
+      }
+      return response;
+    }
     return fetch(request);
   })());
 });
