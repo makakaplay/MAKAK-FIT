@@ -372,3 +372,70 @@ test('comparison renders on desktop without motion when reduced motion is reques
   await page.screenshot({path:info.outputPath('comparison-desktop.png'),fullPage:true,animations:'disabled'});
   expect(errors).toEqual([]);
 });
+
+test('cold start offline gives a local diary fallback and recovers when connected', async ({page})=>{
+  const {errors}=await fixture(page);
+  await page.addInitScript(()=>{
+    Object.defineProperty(navigator,'onLine',{value:false,configurable:true});
+    sessionStorage.setItem('makak-fit-cloud-session-v1',JSON.stringify({access_token:'synthetic-browser-credential',refresh_token:'synthetic-refresh',expires_at:Date.now()/1000+3600}));
+  });
+  await page.goto('/');
+  await expect(page.getByRole('heading',{name:'Облако недоступно без интернета'})).toBeVisible({timeout:4000});
+  await expect(page.getByRole('link',{name:'Открыть локальный дневник'})).toHaveAttribute('href','?local=1#home');
+  await expect(page.getByRole('status',{name:'Загрузка профилей'})).toHaveCount(0);
+  await page.evaluate(()=>{
+    Object.defineProperty(navigator,'onLine',{value:true,configurable:true});
+    dispatchEvent(new Event('online'));
+  });
+  await expect(page.getByRole('heading',{name:'Привет, Алексей'})).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test('a connected account with no profiles can retry or sign out',async({page})=>{
+  const {errors}=await fixture(page);
+  await page.route('https://bahrnsuakvfcqfeyvyxp.supabase.co/**/profiles/list', route=>{
+    return route.fulfill({headers:{'access-control-allow-origin':'*','access-control-allow-methods':'POST,OPTIONS','access-control-allow-headers':'authorization,content-type'},status:route.request().method()==='OPTIONS'?204:200,body:route.request().method()==='OPTIONS'?'':JSON.stringify({data:[]})});
+  });
+  await page.goto('/');
+  await page.getByLabel('Электронная почта').fill('qa@example.test');
+  await page.getByLabel('Пароль').fill('test-data-only');
+  await page.getByRole('button',{name:'Войти',exact:true}).click();
+  await expect(page.getByRole('heading',{name:'Профили не найдены'})).toBeVisible({timeout:4000});
+  await expect(page.getByRole('button',{name:'Повторить'})).toBeVisible();
+  await expect(page.getByRole('button',{name:'Выйти'})).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test('a profile server failure can be retried without signing out', async ({page})=>{
+  const {errors}=await fixture(page);
+  let fixed=false,failed=0;
+  await page.route('https://bahrnsuakvfcqfeyvyxp.supabase.co/**/profiles/list', route=>{
+    if(fixed||route.request().method()==='OPTIONS')return route.fallback();
+    failed++;
+    return route.fulfill({status:503,headers:{'access-control-allow-origin':'*'},json:{error:{message:'Сервис временно недоступен.'}}});
+  });
+  await page.goto('/');
+  await page.getByLabel('Электронная почта').fill('qa@example.test');
+  await page.getByLabel('Пароль').fill('test-data-only');
+  await page.getByRole('button',{name:'Войти',exact:true}).click();
+  const panel=page.getByRole('region',{name:'Профили недоступны'});
+  await expect(panel).toBeVisible();
+  expect(failed).toBeGreaterThan(0);
+  fixed=true;
+  await panel.getByRole('button',{name:'Повторить'}).click();
+  await expect(page.getByRole('heading',{name:'Привет, Алексей'})).toBeVisible();
+  expect(errors.filter(e=>!/Failed to load resource.*503/.test(e))).toEqual([]);
+});
+
+test('the cached web app opens the local diary when running completely offline', async ({page,context})=>{
+  const {errors}=await fixture(page);
+  await login(page);
+  await expect.poll(()=>page.evaluate(()=>Boolean(navigator.serviceWorker.controller)),{timeout:15000}).toBe(true);
+  await context.setOffline(true);
+  await page.reload();
+  await expect(page.getByRole('heading',{name:'Облако недоступно без интернета'})).toBeVisible();
+  await page.getByRole('link',{name:'Открыть локальный дневник'}).click();
+  await expect(page).toHaveURL(/\?local=1#home$/);
+  await expect(page.getByRole('button',{name:'Начать',exact:true})).toBeVisible();
+  expect(errors.filter(e=>!/ERR_INTERNET_DISCONNECTED/.test(e))).toEqual([]);
+});

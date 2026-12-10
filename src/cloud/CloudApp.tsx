@@ -304,6 +304,7 @@ export function CloudApp({applyUpdate}:{applyUpdate:(()=>void)|null}) {
   const page=route(url);
   const params=new URLSearchParams(url.split('?')[1]);
   const [profiles,setProfiles]=useState<CloudProfile[]>([]);
+  const [profilesLoaded,setProfilesLoaded]=useState(false);
   const [active,setActive]=useState('');
   const [direction,setDirection]=useState(1);
   const [profileNotice,setProfileNotice]=useState('');
@@ -329,7 +330,7 @@ export function CloudApp({applyUpdate}:{applyUpdate:(()=>void)|null}) {
   const settings=profile?(preferences?.profile===profile.id?preferences.settings:profilePreferences(profile.id)):defaultSettings;
   useTheme(settings);
   const refresh=useCallback(()=>setRev(value=>value+1),[]);
-  const expired=useCallback(()=>{setSigned(false);setProfiles([]);setActive('');setPreferences(undefined);},[]);
+  const expired=useCallback(()=>{setSigned(false);setProfiles([]);setProfilesLoaded(false);setActive('');setPreferences(undefined);setError('');},[]);
   const exit=useCallback(()=>{void signOut();expired();},[expired]);
   useEffect(()=>{
     recoverEmailSession();
@@ -348,6 +349,7 @@ export function CloudApp({applyUpdate}:{applyUpdate:(()=>void)|null}) {
     call<CloudProfile[]>('profiles/list',{},controller.signal).then(result=>{
       if(controller.signal.aborted)return;
       setProfiles(current=>JSON.stringify(current)===JSON.stringify(result)?current:result);
+      setProfilesLoaded(true);
       setError('');
     }).catch(problem=>{
       if(controller.signal.aborted)return;
@@ -389,7 +391,7 @@ export function CloudApp({applyUpdate}:{applyUpdate:(()=>void)|null}) {
       {(!online||error||applyUpdate||profileNotice)&&<div className="cf-banner row cf-wrap" role="status">
         {profileNotice&&<span>{profileNotice}</span>}
         {!online&&<span>Соединение потеряно. При подключении записи обновятся.</span>}
-        {error&&<><span>{error}</span><button className="btn" onClick={refresh}>Повторить</button></>}
+        {error&&<><span>{error}</span>{profile&&online&&<button className="btn" onClick={refresh}>Повторить</button>}</>}
         {applyUpdate&&<button className="btn" onClick={()=>{
           if(document.querySelector('.cf-editor')){setUpdateNotice('Сохраните или закройте открытую форму перед обновлением.');return;}
           setUpdateNotice('');applyUpdate();
@@ -404,7 +406,16 @@ export function CloudApp({applyUpdate}:{applyUpdate:(()=>void)|null}) {
           ?<DuoRoute owner={mine} other={comparisonOther} rev={rev} refresh={refresh}/>
           :<FitContent page={page} params={params} profile={profile} managedProfile={profiles.find(row=>row.managed)} direction={direction}
           key={JSON.stringify([profile.id,profile.own,profile.managed,profile.read,profile.write])} rev={rev} refresh={refresh} exit={exit} signedOut={expired} settings={settings} onPreferences={changeTheme}/>}</Suspense>
-      </RouteBoundary>:<div className="app-content">{error?<><Empty>Профили недоступны.</Empty><button className="btn" onClick={exit}>Выйти</button></>:<Skeleton label="Загрузка профилей"/>}</div>}
+      </RouteBoundary>:<div className="app-content">{!online||error||profilesLoaded
+        ?<section className="panel stack" aria-labelledby="cf-start-state-title">
+          <h1 id="cf-start-state-title">{!online?'Облако недоступно без интернета':error?'Профили недоступны':'Профили не найдены'}</h1>
+          <p className="muted">{!online?'Когда появится интернет, приложение попробует загрузить профили снова. Локальный дневник хранится отдельно от облачных записей.':error?'Повторите загрузку или войдите заново.':'В ответе сервера нет доступных профилей. Попробуйте загрузить их снова.'}</p>
+          <div className="row cf-wrap">
+            {!online&&!authorization&&<a className="btn primary" href="?local=1#home">Открыть локальный дневник</a>}
+            {online&&<button className="btn" onClick={refresh}>Повторить</button>}
+            <button className="btn" onClick={exit}>Выйти</button>
+          </div>
+        </section>:<Skeleton label="Загрузка профилей"/>}</div>}
     </div>
     <Navigation items={mobile} active={mobileTab} className="bottom-nav cf-bottom" label="Быстрая навигация"/>
   </div>;
